@@ -1,0 +1,19 @@
+{
+  "compilerOptions": {
+    "target":      "ES2022",
+    "module":      "ESNext",
+    "moduleResolution": "bundler",
+    "lib":         ["ES2022", "DOM", "DOM.Iterable", "WebWorker"],
+    "strict":      true,
+    "noUncheckedIndexedAccess": true,
+    "exactOptionalPropertyTypes": true,
+    "declaration": true,
+    "declarationMap": true,
+    "sourceMap":   true,
+    "outDir":      "./dist",
+    "rootDir":     "./src/js",
+    "skipLibCheck": true
+  },
+  "include": ["src/js/**/*"],
+  "exclude": ["node_modules", "dist", "build"]
+}

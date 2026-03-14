@@ -1,0 +1,32 @@
+{
+  "name": "@filesystem/wasm-filesystem",
+  "version": "1.0.0",
+  "description": "Self-contained WASM filesystem module with two-thread architecture",
+  "type": "module",
+  "main": "dist/wasm-filesystem.js",
+  "module": "dist/wasm-filesystem.js",
+  "types": "dist/wasm-filesystem.d.ts",
+  "exports": {
+    ".": {
+      "import": "./dist/wasm-filesystem.js",
+      "types": "./dist/wasm-filesystem.d.ts"
+    }
+  },
+  "scripts": {
+    "dev": "vite",
+    "build": "npm run build:wasm && npm run build:ts",
+    "build:wasm": "bash scripts/build.sh release",
+    "build:wasm:debug": "bash scripts/build.sh debug",
+    "build:ts": "tsc --project tsconfig.json",
+    "type-check": "tsc --noEmit",
+    "clean": "rm -rf dist build"
+  },
+  "devDependencies": {
+    "typescript": "^5.9.3",
+    "vite": "^5.2.0"
+  },
+  "files": [
+    "dist/",
+    "src/js/"
+  ]
+}

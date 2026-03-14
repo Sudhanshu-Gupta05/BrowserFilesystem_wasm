@@ -1,0 +1,565 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<title>wasm_filesystem — Running Guide</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&display=swap');
+
+  :root {
+    --bg:       #0f1117;
+    --surface:  #161b22;
+    --border:   #30363d;
+    --accent-a: #4a90d9;
+    --accent-b: #4aaa6a;
+    --accent-c: #c06090;
+    --accent-d: #c0a040;
+    --text:     #e6edf3;
+    --muted:    #8b949e;
+    --code-bg:  #1e2430;
+    --tag-bg:   #1a2a1a;
+  }
+
+  body {
+    font-family: 'Inter', system-ui, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    font-size: 13px;
+    line-height: 1.6;
+    padding: 36px 48px;
+    max-width: 860px;
+    margin: 0 auto;
+  }
+
+  /* ── Header ── */
+  .header {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    border-bottom: 2px solid var(--border);
+    padding-bottom: 14px;
+    margin-bottom: 28px;
+  }
+  .header h1 {
+    font-size: 22px;
+    font-weight: 700;
+    letter-spacing: -0.4px;
+    color: var(--accent-a);
+  }
+  .header .sub {
+    font-size: 12px;
+    color: var(--muted);
+    font-family: 'JetBrains Mono', monospace;
+  }
+
+  /* ── Section ── */
+  section {
+    margin-bottom: 30px;
+  }
+  section h2 {
+    font-size: 15px;
+    font-weight: 700;
+    color: var(--text);
+    border-left: 3px solid var(--accent-a);
+    padding-left: 10px;
+    margin-bottom: 14px;
+  }
+  section h3 {
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--accent-b);
+    margin: 14px 0 8px 0;
+  }
+
+  /* ── Steps ── */
+  .steps {
+    counter-reset: step;
+    list-style: none;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .steps li {
+    counter-increment: step;
+    display: flex;
+    gap: 12px;
+    align-items: flex-start;
+  }
+  .steps li::before {
+    content: counter(step);
+    min-width: 24px;
+    height: 24px;
+    border-radius: 50%;
+    background: var(--accent-a);
+    color: #fff;
+    font-size: 11px;
+    font-weight: 700;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    margin-top: 1px;
+  }
+  .steps li .content {
+    flex: 1;
+  }
+  .steps li .label {
+    font-weight: 600;
+    margin-bottom: 4px;
+  }
+  .steps li .note {
+    font-size: 11px;
+    color: var(--muted);
+    margin-top: 4px;
+  }
+
+  /* ── Code blocks ── */
+  pre {
+    background: var(--code-bg);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 10px 14px;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 11.5px;
+    line-height: 1.7;
+    overflow-x: auto;
+    margin-top: 6px;
+  }
+  code {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 11.5px;
+    background: var(--code-bg);
+    padding: 1px 5px;
+    border-radius: 3px;
+  }
+  .comment { color: #6a737d; }
+  .cmd     { color: #79c0ff; }
+  .flag    { color: #ffab70; }
+  .url     { color: var(--accent-b); }
+  .kw      { color: #f97583; }
+
+  /* ── Table ── */
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 12px;
+    margin-top: 6px;
+  }
+  th {
+    background: var(--surface);
+    color: var(--muted);
+    font-weight: 600;
+    text-align: left;
+    padding: 7px 12px;
+    border: 1px solid var(--border);
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+  }
+  td {
+    padding: 7px 12px;
+    border: 1px solid var(--border);
+    vertical-align: top;
+  }
+  tr:nth-child(even) td { background: var(--surface); }
+  td code { background: transparent; padding: 0; }
+  .req-always  { color: var(--accent-b); font-weight: 600; }
+  .req-wasm    { color: var(--accent-c); font-weight: 600; }
+  .req-test    { color: var(--accent-d); font-weight: 600; }
+
+  /* ── Badge ── */
+  .badge {
+    display: inline-block;
+    font-size: 10px;
+    font-weight: 600;
+    padding: 2px 7px;
+    border-radius: 10px;
+    font-family: 'JetBrains Mono', monospace;
+    margin-left: 6px;
+    vertical-align: middle;
+  }
+  .badge-a { background: #1a2a4a; color: var(--accent-a); border: 1px solid var(--accent-a); }
+  .badge-b { background: var(--tag-bg); color: var(--accent-b); border: 1px solid var(--accent-b); }
+  .badge-c { background: #2a1a2e; color: var(--accent-c); border: 1px solid var(--accent-c); }
+
+  /* ── Two-col layout ── */
+  .two-col {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 16px;
+    margin-top: 6px;
+  }
+  .card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 14px 16px;
+  }
+  .card-title {
+    font-size: 12px;
+    font-weight: 700;
+    margin-bottom: 10px;
+  }
+
+  /* ── Run.sh options table ── */
+  .opts {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 12px;
+    margin-top: 6px;
+  }
+  .opts td {
+    padding: 5px 10px;
+    border: 1px solid var(--border);
+  }
+  .opts td:first-child {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 11px;
+    color: var(--accent-a);
+    background: var(--code-bg);
+    white-space: nowrap;
+    width: 220px;
+  }
+
+  /* ── Flow ── */
+  .flow {
+    display: flex;
+    align-items: center;
+    gap: 0;
+    margin-top: 8px;
+    flex-wrap: wrap;
+    row-gap: 8px;
+  }
+  .flow-step {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 6px 12px;
+    font-size: 11px;
+    font-family: 'JetBrains Mono', monospace;
+    color: var(--text);
+    white-space: nowrap;
+  }
+  .flow-arrow {
+    color: var(--muted);
+    padding: 0 6px;
+    font-size: 13px;
+  }
+
+  /* ── Divider ── */
+  hr {
+    border: none;
+    border-top: 1px solid var(--border);
+    margin: 24px 0;
+  }
+
+  /* ── Note box ── */
+  .note-box {
+    background: #1a2a1a;
+    border: 1px solid var(--accent-b);
+    border-left-width: 3px;
+    border-radius: 6px;
+    padding: 10px 14px;
+    font-size: 12px;
+    color: var(--text);
+    margin-top: 8px;
+  }
+  .note-box strong { color: var(--accent-b); }
+
+  /* ── Test suite badges ── */
+  .suite-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 7px 10px;
+    border-bottom: 1px solid var(--border);
+    font-size: 12px;
+  }
+  .suite-row:last-child { border-bottom: none; }
+  .suite-name { font-family: 'JetBrains Mono', monospace; color: var(--accent-a); min-width: 140px; }
+  .suite-count { color: var(--muted); min-width: 60px; }
+  .suite-desc  { color: var(--text); }
+
+  /* ── Footer ── */
+  .footer {
+    display: flex;
+    justify-content: space-between;
+    border-top: 1px solid var(--border);
+    padding-top: 12px;
+    margin-top: 30px;
+    font-size: 11px;
+    color: var(--muted);
+    font-family: 'JetBrains Mono', monospace;
+  }
+</style>
+</head>
+<body>
+
+<!-- Header -->
+<div class="header">
+  <h1>wasm_filesystem — Running Guide</h1>
+  <span class="sub">Setup · Build · Test</span>
+</div>
+
+<!-- Prerequisites -->
+<section>
+  <h2>Prerequisites</h2>
+  <table>
+    <tr>
+      <th>Tool</th>
+      <th>Version</th>
+      <th>Required for</th>
+    </tr>
+    <tr>
+      <td><code>Node.js</code></td>
+      <td>18+</td>
+      <td><span class="req-always">Always</span></td>
+    </tr>
+    <tr>
+      <td><code>npm</code></td>
+      <td>9+</td>
+      <td><span class="req-always">Always</span></td>
+    </tr>
+    <tr>
+      <td><code>CMake</code></td>
+      <td>3.20+</td>
+      <td><span class="req-wasm">WASM build only</span></td>
+    </tr>
+    <tr>
+      <td><code>Emscripten (emcc)</code></td>
+      <td>3.1+</td>
+      <td><span class="req-wasm">WASM build only</span></td>
+    </tr>
+    <tr>
+      <td><code>GTest</code></td>
+      <td>any</td>
+      <td><span class="req-test">C++ tests only</span></td>
+    </tr>
+  </table>
+</section>
+
+<hr />
+
+<!-- Option A -->
+<section>
+  <h2>Option A — JS memfs demo <span class="badge badge-a">No WASM needed</span></h2>
+  <p style="color:var(--muted);font-size:12px;margin-bottom:12px;">
+    Runs the full Shell, builtins, ProcessManager, and DevServer using a pure-JS in-memory filesystem.
+    No <code>emcc</code> or C++ compiler required.
+  </p>
+  <ol class="steps">
+    <li>
+      <div class="content">
+        <div class="label">Clone / navigate to the project</div>
+        <pre><span class="cmd">cd</span> wasm_filesystem</pre>
+      </div>
+    </li>
+    <li>
+      <div class="content">
+        <div class="label">Start the dev server</div>
+        <pre><span class="cmd">bash</span> run.sh</pre>
+        <div class="note">Installs npm deps (first run only), type-checks TypeScript, then starts Vite.</div>
+      </div>
+    </li>
+    <li>
+      <div class="content">
+        <div class="label">Open in Chrome</div>
+        <pre><span class="url">http://localhost:5173</span></pre>
+        <div class="note">The terminal is live. The status bar shows <code>[JS memfs — mock mode]</code>.</div>
+      </div>
+    </li>
+  </ol>
+</section>
+
+<hr />
+
+<!-- Option B -->
+<section>
+  <h2>Option B — Full WASM build <span class="badge badge-c">Requires emcc</span></h2>
+  <p style="color:var(--muted);font-size:12px;margin-bottom:12px;">
+    Compiles the C++ <code>FileSystem</code> and <code>ProcessTable</code> to a real <code>.wasm</code> binary
+    and connects it to the JS layer via Emscripten embind.
+  </p>
+  <ol class="steps">
+    <li>
+      <div class="content">
+        <div class="label">Install Emscripten — one-time setup</div>
+        <pre><span class="cmd">git clone</span> https://github.com/emscripten-core/emsdk.git ~/emsdk
+<span class="cmd">cd</span> ~/emsdk
+<span class="cmd">./emsdk</span> install latest
+<span class="cmd">./emsdk</span> activate latest
+<span class="cmd">source</span> ~/emsdk/emsdk_env.sh   <span class="comment"># adds emcc to PATH</span></pre>
+        <div class="note">Verify: <code>emcc --version</code></div>
+      </div>
+    </li>
+    <li>
+      <div class="content">
+        <div class="label">Build C++ → WASM and serve</div>
+        <pre><span class="cmd">bash</span> run.sh <span class="flag">--wasm</span></pre>
+        <div class="note">Runs <code>emcmake cmake</code> + <code>cmake --build</code>, then starts Vite.</div>
+      </div>
+    </li>
+    <li>
+      <div class="content">
+        <div class="label">Open in Chrome</div>
+        <pre><span class="url">http://localhost:5173</span></pre>
+        <div class="note">Status bar shows <code>[C++ WASM — real binary]</code>.</div>
+      </div>
+    </li>
+  </ol>
+</section>
+
+<hr />
+
+<!-- run.sh options -->
+<section>
+  <h2>run.sh — Flags &amp; Flow</h2>
+  <div class="two-col">
+    <div class="card">
+      <div class="card-title" style="color:var(--accent-a);">Flags</div>
+      <table class="opts">
+        <tr><td>bash run.sh</td><td>JS demo on port 5173</td></tr>
+        <tr><td>bash run.sh --wasm</td><td>Build C++ WASM first, then serve</td></tr>
+        <tr><td>bash run.sh --port 8080</td><td>Use a custom port</td></tr>
+        <tr><td>bash run.sh --help</td><td>Show usage</td></tr>
+      </table>
+    </div>
+    <div class="card">
+      <div class="card-title" style="color:var(--accent-b);">What run.sh does in order</div>
+      <div class="flow">
+        <div class="flow-step">npm install</div>
+        <div class="flow-arrow">→</div>
+        <div class="flow-step">build.sh<br/><span style="color:var(--muted);font-size:10px;">--wasm only</span></div>
+        <div class="flow-arrow">→</div>
+        <div class="flow-step">tsc --noEmit</div>
+        <div class="flow-arrow">→</div>
+        <div class="flow-step">npx vite</div>
+      </div>
+      <div style="margin-top:10px;font-size:11px;color:var(--muted);">
+        Exits on TypeScript errors before starting the server.
+      </div>
+    </div>
+  </div>
+</section>
+
+<hr />
+
+<!-- npm Scripts -->
+<section>
+  <h2>npm Scripts</h2>
+  <table class="opts" style="width:100%">
+    <tr><td>npm run dev</td><td>Start dev server (same as <code>bash run.sh</code>)</td></tr>
+    <tr><td>npm run type-check</td><td>TypeScript check only</td></tr>
+    <tr><td>npm run build</td><td>Full build: C++ WASM + TypeScript → <code>dist/</code></td></tr>
+    <tr><td>npm run build:wasm</td><td>C++ WASM build only (needs <code>emcc</code>)</td></tr>
+    <tr><td>npm run build:ts</td><td>TypeScript build only → <code>dist/</code></td></tr>
+    <tr><td>npm run clean</td><td>Remove <code>dist/</code> and <code>build/</code></td></tr>
+  </table>
+</section>
+
+<hr />
+
+<!-- C++ Tests -->
+<section>
+  <h2>Running C++ Tests <span class="badge badge-c">Requires GTest</span></h2>
+  <p style="color:var(--muted);font-size:12px;margin-bottom:12px;">
+    Uses GoogleTest. Runs natively — no browser, no WASM, no emcc.
+  </p>
+  <ol class="steps">
+    <li>
+      <div class="content">
+        <div class="label">Install GTest — one-time</div>
+        <pre><span class="comment"># macOS</span>
+<span class="cmd">brew</span> install googletest
+
+<span class="comment"># Ubuntu / Debian</span>
+<span class="cmd">sudo apt</span> install libgtest-dev</pre>
+      </div>
+    </li>
+    <li>
+      <div class="content">
+        <div class="label">Configure and build</div>
+        <pre><span class="cmd">cmake</span> -B build/native <span class="flag">-DBUILD_TESTS=ON</span> -DCMAKE_BUILD_TYPE=Release
+<span class="cmd">cmake</span> --build build/native -- -j$(nproc)</pre>
+      </div>
+    </li>
+    <li>
+      <div class="content">
+        <div class="label">Run all tests</div>
+        <pre><span class="cmd">ctest</span> --test-dir build/native --output-on-failure</pre>
+        <div class="note">Expected: <code>[  PASSED  ] 56 tests.</code></div>
+      </div>
+    </li>
+  </ol>
+
+  <div style="margin-top:16px;">
+    <div class="card">
+      <div class="card-title" style="color:var(--accent-d);">Test Suites</div>
+      <div class="suite-row">
+        <span class="suite-name">MemoryPool</span>
+        <span class="suite-count">9 tests</span>
+        <span class="suite-desc">Slab allocator — alloc / free / expand</span>
+      </div>
+      <div class="suite-row">
+        <span class="suite-name">BlockBuffer</span>
+        <span class="suite-count">6 tests</span>
+        <span class="suite-desc">Chained blocks — read / write / resize</span>
+      </div>
+      <div class="suite-row">
+        <span class="suite-name">FsTest</span>
+        <span class="suite-count">32 tests</span>
+        <span class="suite-desc">All filesystem operations</span>
+      </div>
+      <div class="suite-row">
+        <span class="suite-name">ProcTest</span>
+        <span class="suite-count">15 tests</span>
+        <span class="suite-desc">ProcessTable, signals, SIGCHLD</span>
+      </div>
+    </div>
+  </div>
+</section>
+
+<hr />
+
+<!-- Browser requirements -->
+<section>
+  <h2>Browser Requirements</h2>
+  <div class="note-box">
+    <strong>SharedArrayBuffer</strong> (needed for the two-thread WASM design) requires two HTTP response headers.
+    The Vite dev server sets these automatically via <code>vite.config.ts</code>:
+    <pre style="margin-top:8px;"><span class="kw">Cross-Origin-Opener-Policy:</span>   same-origin
+<span class="kw">Cross-Origin-Embedder-Policy:</span> require-corp</pre>
+  </div>
+  <table style="margin-top:12px;">
+    <tr>
+      <th>Browser</th>
+      <th>Min Version</th>
+      <th>Notes</th>
+    </tr>
+    <tr>
+      <td>Chrome / Edge</td>
+      <td>92+</td>
+      <td>Recommended for development</td>
+    </tr>
+    <tr>
+      <td>Firefox</td>
+      <td>79+</td>
+      <td>Fully supported</td>
+    </tr>
+    <tr>
+      <td>Safari</td>
+      <td>15.2+</td>
+      <td>Supported with COOP/COEP headers</td>
+    </tr>
+  </table>
+</section>
+
+<!-- Footer -->
+<div class="footer">
+  <span>wasm_filesystem · Running Guide</span>
+</div>
+
+</body>
+</html>

@@ -1,0 +1,178 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>wasm_filesystem — Browser Terminal</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    :root {
+      --bg:        #0d1117;
+      --bg-header: #161b22;
+      --bg-input:  #0d1117;
+      --border:    #30363d;
+      --text:      #e6edf3;
+      --text-dim:  #8b949e;
+      --green:     #3fb950;
+      --blue:      #58a6ff;
+      --red:       #f85149;
+      --yellow:    #d29922;
+      --font:      'SF Mono', 'Cascadia Code', 'Fira Code', 'Consolas', monospace;
+    }
+
+    html, body {
+      height: 100%;
+      background: var(--bg);
+      color: var(--text);
+      font-family: var(--font);
+    }
+
+    body {
+      display: flex;
+      flex-direction: column;
+      height: 100vh;
+      overflow: hidden;
+    }
+
+    /* ── Header ──────────────────────────────────────────────── */
+    #header {
+      background: var(--bg-header);
+      border-bottom: 1px solid var(--border);
+      padding: 9px 16px;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-shrink: 0;
+      user-select: none;
+    }
+
+    .traffic-lights { display: flex; gap: 6px; }
+    .dot {
+      width:  12px;
+      height: 12px;
+      border-radius: 50%;
+    }
+    .dot-red    { background: #ff5f57; }
+    .dot-yellow { background: #febc2e; }
+    .dot-green  { background: #28c840; }
+
+    #header-title {
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--text-dim);
+      letter-spacing: 0.02em;
+    }
+    #header-title span { color: var(--blue); }
+
+    .header-badge {
+      margin-left: auto;
+      font-size: 11px;
+      color: var(--text-dim);
+      background: #1c2128;
+      border: 1px solid var(--border);
+      border-radius: 4px;
+      padding: 2px 7px;
+    }
+
+    /* ── Terminal output ─────────────────────────────────────── */
+    #terminal {
+      flex: 1;
+      overflow-y: auto;
+      padding: 14px 18px 6px;
+      font-size: 13px;
+      line-height: 1.55;
+      /* Custom scrollbar */
+      scrollbar-width: thin;
+      scrollbar-color: var(--border) transparent;
+    }
+
+    #terminal::-webkit-scrollbar       { width: 6px; }
+    #terminal::-webkit-scrollbar-track { background: transparent; }
+    #terminal::-webkit-scrollbar-thumb { background: var(--border); border-radius: 3px; }
+
+    .line {
+      white-space: pre-wrap;
+      word-break: break-all;
+      min-height: 1.55em;
+    }
+    .line.prompt { color: var(--green); }
+    .line.stdout { color: var(--text);  }
+    .line.stderr { color: var(--red);   }
+    .line.info   { color: var(--blue);  }
+
+    /* ── Input row ───────────────────────────────────────────── */
+    #input-row {
+      display: flex;
+      align-items: center;
+      padding: 7px 18px;
+      border-top: 1px solid var(--border);
+      background: var(--bg-input);
+      flex-shrink: 0;
+    }
+
+    #prompt-label {
+      color: var(--green);
+      font-size: 13px;
+      white-space: nowrap;
+      font-family: var(--font);
+      user-select: none;
+    }
+
+    #cmd-input {
+      flex: 1;
+      background: transparent;
+      border: none;
+      outline: none;
+      color: var(--text);
+      font-family: var(--font);
+      font-size: 13px;
+      caret-color: var(--blue);
+      min-width: 0;
+    }
+
+    /* ── Status bar ──────────────────────────────────────────── */
+    #status-bar {
+      font-size: 11px;
+      color: var(--text-dim);
+      background: var(--bg-header);
+      border-top: 1px solid var(--border);
+      padding: 3px 18px;
+      flex-shrink: 0;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+  </style>
+</head>
+<body>
+  <div id="header">
+    <div class="traffic-lights">
+      <span class="dot dot-red"></span>
+      <span class="dot dot-yellow"></span>
+      <span class="dot dot-green"></span>
+    </div>
+    <span id="header-title"><span>wasm_filesystem</span> — Browser Terminal</span>
+    <span class="header-badge">JS memfs demo</span>
+  </div>
+
+  <div id="terminal"></div>
+
+  <div id="input-row">
+    <span id="prompt-label">/ $ </span>
+    <input
+      id="cmd-input"
+      type="text"
+      autocomplete="off"
+      autocorrect="off"
+      autocapitalize="off"
+      spellcheck="false"
+      autofocus
+    />
+  </div>
+
+  <div id="status-bar">initialising…</div>
+
+  <script type="module" src="./main.ts"></script>
+</body>
+</html>
