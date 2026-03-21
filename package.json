@@ -15,6 +15,7 @@
   "scripts": {
     "dev": "vite",
     "build": "npm run build:wasm && npm run build:ts",
+    "build:demo": "vite build",
     "build:wasm": "bash scripts/build.sh release",
     "build:wasm:debug": "bash scripts/build.sh debug",
     "build:ts": "tsc --project tsconfig.json",
