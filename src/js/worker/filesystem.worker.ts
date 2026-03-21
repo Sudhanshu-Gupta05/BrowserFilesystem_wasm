@@ -58,20 +58,48 @@ async function initModule(
     maxOpenFiles:      number,
     poolInitialBlocks: number,
 ): Promise<void> {
-    // Fetch the Emscripten JS glue as text and re-import via a Blob URL so
-    // that Vite's dev-server module pipeline never intercepts it (files in
-    // /public cannot be dynamically imported through Vite's transform layer).
-    const jsText  = await fetch(jsUrl).then((r) => r.text());
-    const blob    = new Blob([jsText], { type: 'application/javascript' });
-    const blobUrl = URL.createObjectURL(blob);
-    const factory = (await import(/* @vite-ignore */ blobUrl)).default as
-        (opts: object) => Promise<WasmFilesystemModule>;
-    URL.revokeObjectURL(blobUrl);
+    // Load the Emscripten JS glue via fetch + indirect eval.
+    //
+    // Why not import():
+    //   Vite transforms module workers in dev mode in a way that makes
+    //   dynamic import() treat blob: URLs as classic scripts, not ES modules.
+    //   This causes "Unexpected token 'export'" if we append an export, and
+    //   leaves WasmFilesystem inaccessible if we don't.
+    //
+    // How eval works here:
+    //   `(0, eval)(jsText)` is indirect eval — it runs in the global (self)
+    //   scope. Emscripten outputs `var WasmFilesystem = (()=>{...})()` which
+    //   in an indirect eval sets self.WasmFilesystem (globalThis.WasmFilesystem).
+    //
+    // pthread workers:
+    //   Emscripten's dc() spawns pthreads by creating new Worker(mainScriptUrlOrBlob).
+    //   We supply a classic-script blob (no export line) so that the pthread
+    //   workers load the same Emscripten code without ES-module syntax issues.
+    //   The blob is revoked only AFTER factory() resolves (all pthreads spawned).
+    const jsText = await fetch(jsUrl).then((r) => r.text());
+
+    // Execute Emscripten script in the global scope → sets globalThis.WasmFilesystem
+    // eslint-disable-next-line no-new-func
+    (0, eval)(jsText);
+
+    const factory = (globalThis as unknown as Record<string, unknown>)['WasmFilesystem'] as
+        ((opts: object) => Promise<WasmFilesystemModule>) | undefined;
+    if (typeof factory !== 'function') {
+        throw new Error('WasmFilesystem factory not found — jsUrl may not point to the Emscripten glue file');
+    }
+
+    // Classic-script blob for pthread worker spawning (no ES export line)
+    const pthreadBlob    = new Blob([jsText], { type: 'application/javascript' });
+    const pthreadBlobUrl = URL.createObjectURL(pthreadBlob);
 
     _module = await factory({
         wasmMemory,
-        locateFile: (p: string) => p.endsWith('.wasm') ? wasmUrl : p,
+        locateFile:          (p: string) => p.endsWith('.wasm') ? wasmUrl : p,
+        mainScriptUrlOrBlob: pthreadBlobUrl,
     });
+
+    // All pthreads spawned during init — safe to revoke now
+    URL.revokeObjectURL(pthreadBlobUrl);
 
     _fs = new _module.FileSystem(maxOpenFiles, poolInitialBlocks);
 
