@@ -2,6 +2,8 @@
 
 A self-contained WebAssembly filesystem module with a two-thread architecture, POSIX-like shell builtins, an in-browser dev server, and an npm-like package manager.
 
+App is hosted at URL : https://main.d11fcdhsmi0g5f.amplifyapp.com
+
 ---
 
 ## Architecture
