@@ -306,14 +306,31 @@ async function boot(): Promise<void> {
     let wasmMode: boolean;
 
     statusBar.textContent = 'Loading WASM module…';
+
+    // SharedArrayBuffer requires COOP + COEP headers. Detect early so the
+    // error message is actionable rather than a cryptic WASM instantiation failure.
+    const sabAvailable = typeof SharedArrayBuffer !== 'undefined';
+    if (!sabAvailable) {
+        printErr('⚠ SharedArrayBuffer unavailable — COOP/COEP headers may not be set.');
+        printErr('  Falling back to JS mock mode.');
+    }
+
     try {
+        if (!sabAvailable) throw new Error('SharedArrayBuffer not available');
+
+        // Probe the WASM file is reachable before handing off to the Worker
+        const probe = await fetch('/wasm/wasm_filesystem.wasm', { method: 'HEAD' });
+        if (!probe.ok) throw new Error(`WASM binary not found (HTTP ${probe.status})`);
+
         fs = await WasmFilesystem.create({
             jsUrl:   '/wasm/wasm_filesystem.js',
             wasmUrl: '/wasm/wasm_filesystem.wasm',
         });
         wasmMode = true;
         printInfo('● C++ WASM module loaded');
-    } catch {
+    } catch (err) {
+        console.error('[wasm_filesystem] WASM load failed:', err);
+        printErr(`⚠ WASM load failed: ${(err as Error).message}`);
         fs = new MockWasmFilesystem() as unknown as WasmFilesystem;
         wasmMode = false;
         printInfo('● JS memfs (no WASM binary — mock mode)');
