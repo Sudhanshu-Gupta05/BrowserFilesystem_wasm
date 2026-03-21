@@ -70,7 +70,13 @@ export interface WasmFilesystemOptions {
     initialMemoryBytes?: number;
     /** Maximum WASM memory in bytes (default: 256 MB) */
     maximumMemoryBytes?: number;
-    /** URL of the worker script (default: auto-resolved via import.meta) */
+    /**
+     * Pre-built Worker instance — preferred when using Vite's `?worker` import
+     * (e.g. `import FsWorker from './worker/filesystem.worker.ts?worker'`).
+     * Takes precedence over workerUrl.
+     */
+    worker?: Worker;
+    /** URL of the worker script (fallback if worker instance not provided) */
     workerUrl?: string;
     /**
      * Optional observer — called on every Core Queue lifecycle event
@@ -117,14 +123,24 @@ export class WasmFilesystem {
             throw new WasmLoadError(err);
         }
 
-        const workerUrl = opts.workerUrl
-            ?? new URL('./worker/filesystem.worker.ts', import.meta.url).href;
-
+        // Prefer a pre-built Worker instance (from Vite's `?worker` import).
+        // Fall back to constructing one from a URL (workerUrl option or import.meta).
+        // NOTE: new URL('./worker/filesystem.worker.ts', import.meta.url) only works
+        // correctly when this file is within Vite's configured root. When it is not
+        // (e.g. root:'demo' and this file is in src/), Vite emits the .ts source
+        // verbatim as an asset instead of bundling it. Pass `worker:` from demo/main.ts
+        // using `?worker` to avoid this.
         let worker: Worker;
-        try {
-            worker = new Worker(workerUrl, { type: 'module', name: 'wfs-core-queue' });
-        } catch (err) {
-            throw new WasmLoadError(`Cannot create Core Queue worker from ${workerUrl}: ${err}`);
+        if (opts.worker) {
+            worker = opts.worker;
+        } else {
+            const workerUrl = opts.workerUrl
+                ?? new URL('./worker/filesystem.worker.ts', import.meta.url).href;
+            try {
+                worker = new Worker(workerUrl, { type: 'module', name: 'wfs-core-queue' });
+            } catch (err) {
+                throw new WasmLoadError(`Cannot create Core Queue worker from ${workerUrl}: ${err}`);
+            }
         }
 
         const mantleOpts = onTaskStatus

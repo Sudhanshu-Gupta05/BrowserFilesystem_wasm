@@ -8,6 +8,10 @@
 
 import { MockWasmFilesystem } from './mock-wasm-fs';
 import { WasmFilesystem }     from '../src/js/wasm-filesystem';
+// ?worker tells Vite to bundle filesystem.worker.ts as a proper worker chunk.
+// This must be done from within Vite's root (demo/) — files outside root are
+// not processed by Vite's worker transform when referenced via new URL().
+import FsWorker from '../src/js/worker/filesystem.worker.ts?worker';
 import { Shell }              from '../src/js/shell/Shell';
 import { ProcessManager }     from '../src/js/process/ProcessManager';
 
@@ -323,6 +327,7 @@ async function boot(): Promise<void> {
         if (!probe.ok) throw new Error(`WASM binary not found (HTTP ${probe.status})`);
 
         fs = await WasmFilesystem.create({
+            worker:  new FsWorker(),
             jsUrl:   '/wasm/wasm_filesystem.js',
             wasmUrl: '/wasm/wasm_filesystem.wasm',
         });
