@@ -7,6 +7,9 @@ dist/
 demo/dist/
 demo/public/wasm/
 
+# Pre-built WASM binaries (committed to git for Amplify deployment)
+!wasm-prebuilt/
+
 # TypeScript
 *.tsbuildinfo
 

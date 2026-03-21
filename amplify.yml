@@ -4,6 +4,16 @@ frontend:
     preBuild:
       commands:
         - npm install
+        # Copy pre-built WASM binary into demo/public so Vite includes it in the bundle
+        - mkdir -p demo/public/wasm
+        - |
+          if [ -f wasm-prebuilt/wasm_filesystem.wasm ]; then
+            cp wasm-prebuilt/wasm_filesystem.js   demo/public/wasm/
+            cp wasm-prebuilt/wasm_filesystem.wasm demo/public/wasm/
+            echo "WASM mode: real binary loaded"
+          else
+            echo "WASM mode: no binary found, falling back to JS mock"
+          fi
     build:
       commands:
         - npm run build:demo

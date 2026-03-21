@@ -16,6 +16,7 @@
     "dev": "vite",
     "build": "npm run build:wasm && npm run build:ts",
     "build:demo": "vite build",
+    "copy:wasm": "mkdir -p demo/public/wasm && cp wasm-prebuilt/wasm_filesystem.js demo/public/wasm/ && cp wasm-prebuilt/wasm_filesystem.wasm demo/public/wasm/",
     "build:wasm": "bash scripts/build.sh release",
     "build:wasm:debug": "bash scripts/build.sh debug",
     "build:ts": "tsc --project tsconfig.json",
