@@ -49,12 +49,12 @@ struct FileEntry {
     // Weak back-reference to parent (so we can walk "..")
     std::weak_ptr<FileEntry> parent;
 
-    static EntryPtr make_file(std::string n, MemoryPool& pool,
+    static EntryPtr make_file(std::string n,
                               const std::weak_ptr<FileEntry>& par = {}) {
         auto e = std::make_shared<FileEntry>();
         e->name    = std::move(n);
         e->type    = EntryType::file;
-        e->content = std::make_unique<BlockBuffer>(pool);
+        e->content = std::make_unique<BlockBuffer>();
         e->parent  = par;
         std::timespec_get(&e->ctime, TIME_UTC);
         e->mtime = e->ctime;

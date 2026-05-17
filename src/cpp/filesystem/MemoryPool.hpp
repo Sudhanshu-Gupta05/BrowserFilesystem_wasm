@@ -7,15 +7,15 @@
 #include <vector>
 #include <cassert>
 
+#include <memguard/MemGuard.hpp>
+
 namespace wfs {
 
-// Fixed-block slab allocator.
-// All file content is stored in kBlockSize chunks; large files chain multiple blocks.
-// This avoids heap fragmentation from many small malloc/free calls and keeps
-// buffer allocation O(1).
+// Fixed-block slab allocator — kept for standalone unit tests.
+// Production file content is now managed by MemGuard (see BlockBuffer below).
 class MemoryPool {
 public:
-    static constexpr std::size_t kBlockSize = 4096; // 4 KB — matches typical OS page size
+    static constexpr std::size_t kBlockSize = 4096;
 
     explicit MemoryPool(std::size_t initial_blocks = 256)
         : _block_size(kBlockSize)
@@ -25,13 +25,11 @@ public:
 
     ~MemoryPool() = default;
 
-    // Non-copyable, movable
     MemoryPool(const MemoryPool&) = delete;
     MemoryPool& operator=(const MemoryPool&) = delete;
     MemoryPool(MemoryPool&&) = default;
     MemoryPool& operator=(MemoryPool&&) = default;
 
-    // Allocate one block. Returns nullptr if out of memory.
     std::uint8_t* alloc() noexcept {
         if (_free_list.empty()) {
             if (!_expand(128)) return nullptr;
@@ -42,7 +40,6 @@ public:
         return ptr;
     }
 
-    // Return a block to the pool.
     void free(std::uint8_t* ptr) noexcept {
         assert(ptr != nullptr);
         _free_list.push_back(ptr);
@@ -80,46 +77,45 @@ private:
         }
     }
 
-    std::size_t              _block_size;
-    std::size_t              _allocated = 0;
-    std::vector<Slab>        _slabs;
+    std::size_t                _block_size;
+    std::size_t                _allocated = 0;
+    std::vector<Slab>          _slabs;
     std::vector<std::uint8_t*> _free_list;
 };
 
-// RAII wrapper: owns a chain of pool blocks that together store file content.
-// Automatically returns blocks to the pool on destruction.
+// ─── BlockBuffer — MemGuard-backed file content store ─────────────────────────
+// Each logical 4 KB chunk is a managed page in the MemGuard pool. Pages can be
+// evicted under memory pressure and transparently reloaded via the evict/reload
+// callbacks configured on MemGuard at startup.
+// Requires memguard::MemGuard::instance().init() before first use.
 class BlockBuffer {
 public:
-    explicit BlockBuffer(MemoryPool& pool) : _pool(pool) {}
+    static constexpr std::size_t kBlockSize = 4096;
 
+    BlockBuffer() = default;
     ~BlockBuffer() { clear(); }
 
     BlockBuffer(const BlockBuffer&) = delete;
     BlockBuffer& operator=(const BlockBuffer&) = delete;
     BlockBuffer(BlockBuffer&&) = default;
 
-    // Resize content to exactly `new_size` bytes.
-    // Returns false if allocation fails.
     bool resize(std::size_t new_size) noexcept {
-        const std::size_t bs = _pool.block_size();
-        const std::size_t needed_blocks = (new_size + bs - 1) / bs;
+        const std::size_t needed = (new_size + kBlockSize - 1) / kBlockSize;
+        auto& mg = memguard::MemGuard::instance();
 
-        // Shrink: return excess blocks
-        while (_blocks.size() > needed_blocks) {
-            _pool.free(_blocks.back());
+        while (_blocks.size() > needed) {
+            mg.free(_blocks.back());
             _blocks.pop_back();
         }
-        // Grow: alloc more blocks
-        while (_blocks.size() < needed_blocks) {
-            auto* b = _pool.alloc();
-            if (!b) return false;
-            _blocks.push_back(b);
+        while (_blocks.size() < needed) {
+            auto id = mg.allocate(kBlockSize);
+            if (id == memguard::kInvalidBlockID) return false;
+            _blocks.push_back(id);
         }
         _size = new_size;
         return true;
     }
 
-    // Read `length` bytes from `offset` into `dest`.
     std::size_t read(std::size_t offset, std::uint8_t* dest, std::size_t length) const noexcept {
         if (offset >= _size) return 0;
         length = std::min(length, _size - offset);
@@ -127,7 +123,6 @@ public:
         return length;
     }
 
-    // Write `length` bytes from `src` at `offset` (file must already be sized).
     std::size_t write(std::size_t offset, const std::uint8_t* src, std::size_t length) noexcept {
         if (offset >= _size) return 0;
         length = std::min(length, _size - offset);
@@ -136,7 +131,8 @@ public:
     }
 
     void clear() noexcept {
-        for (auto* b : _blocks) _pool.free(b);
+        auto& mg = memguard::MemGuard::instance();
+        for (auto id : _blocks) mg.free(id);
         _blocks.clear();
         _size = 0;
     }
@@ -145,32 +141,35 @@ public:
 
 private:
     void _copy_out(std::size_t offset, std::uint8_t* dest, std::size_t len) const noexcept {
-        const std::size_t bs = _pool.block_size();
+        auto& mg = memguard::MemGuard::instance();
         std::size_t done = 0;
         while (done < len) {
-            std::size_t blk = (offset + done) / bs;
-            std::size_t off = (offset + done) % bs;
-            std::size_t chunk = std::min(bs - off, len - done);
-            std::memcpy(dest + done, _blocks[blk] + off, chunk);
+            std::size_t blk_idx = (offset + done) / kBlockSize;
+            std::size_t off     = (offset + done) % kBlockSize;
+            std::size_t chunk   = std::min(kBlockSize - off, len - done);
+            const auto* ptr = static_cast<const std::uint8_t*>(mg.acquireRead(_blocks[blk_idx]));
+            std::memcpy(dest + done, ptr + off, chunk);
+            mg.releaseRead(_blocks[blk_idx]);
             done += chunk;
         }
     }
 
     void _copy_in(std::size_t offset, const std::uint8_t* src, std::size_t len) noexcept {
-        const std::size_t bs = _pool.block_size();
+        auto& mg = memguard::MemGuard::instance();
         std::size_t done = 0;
         while (done < len) {
-            std::size_t blk = (offset + done) / bs;
-            std::size_t off = (offset + done) % bs;
-            std::size_t chunk = std::min(bs - off, len - done);
-            std::memcpy(_blocks[blk] + off, src + done, chunk);
+            std::size_t blk_idx = (offset + done) / kBlockSize;
+            std::size_t off     = (offset + done) % kBlockSize;
+            std::size_t chunk   = std::min(kBlockSize - off, len - done);
+            auto* ptr = static_cast<std::uint8_t*>(mg.acquireWrite(_blocks[blk_idx]));
+            std::memcpy(ptr + off, src + done, chunk);
+            mg.releaseWrite(_blocks[blk_idx]);
             done += chunk;
         }
     }
 
-    MemoryPool&              _pool;
-    std::vector<std::uint8_t*> _blocks;
-    std::size_t              _size = 0;
+    std::vector<memguard::BlockID> _blocks;
+    std::size_t                    _size = 0;
 };
 
 } // namespace wfs

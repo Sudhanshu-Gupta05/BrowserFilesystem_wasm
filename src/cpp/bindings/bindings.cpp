@@ -51,8 +51,8 @@ static val vec_to_js_bytes(const std::vector<std::uint8_t>& vec) {
 
 class FileSystemJS {
 public:
-    FileSystemJS(unsigned max_open_files, unsigned pool_initial_blocks)
-        : _fs(max_open_files, pool_initial_blocks) {}
+    FileSystemJS(unsigned max_open_files, unsigned pool_max_mb)
+        : _fs(max_open_files, static_cast<uint64_t>(pool_max_mb)) {}
 
     // ---- Directory operations ----
     void mkdir(const std::string& path)   { _fs.mkdir(path); }

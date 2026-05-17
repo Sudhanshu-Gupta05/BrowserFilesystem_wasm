@@ -64,8 +64,9 @@ export interface WasmFilesystemOptions {
     wasmUrl: string;
     /** Maximum simultaneously open file handles (default: 256) */
     maxOpenFiles?: number;
-    /** Initial number of 4 KB memory blocks in the pool (default: 512 = 2 MB) */
-    poolInitialBlocks?: number;
+    /** MemGuard pool ceiling in megabytes (default: 128 MB). Ignored when the
+     *  WASM module already has an active pool (e.g. multiple FileSystem instances). */
+    poolMaxMb?: number;
     /** Initial WASM memory in bytes (default: 32 MB) */
     initialMemoryBytes?: number;
     /** Maximum WASM memory in bytes (default: 256 MB) */
@@ -104,10 +105,10 @@ export class WasmFilesystem {
         const {
             jsUrl,
             wasmUrl,
-            maxOpenFiles        = 256,
-            poolInitialBlocks   = 512,
-            initialMemoryBytes  = 32  * 1024 * 1024,
-            maximumMemoryBytes  = 256 * 1024 * 1024,
+            maxOpenFiles       = 256,
+            poolMaxMb          = 128,
+            initialMemoryBytes = 32  * 1024 * 1024,
+            maximumMemoryBytes = 256 * 1024 * 1024,
             onTaskStatus,
         } = opts;
 
@@ -153,7 +154,7 @@ export class WasmFilesystem {
         // coreInvoke equivalent: submit Init task and await it on the Mantle.
         await mantle.submit(
             CoreTaskId.Init,
-            [jsUrl, wasmUrl, wasmMemory, maxOpenFiles, poolInitialBlocks],
+            [jsUrl, wasmUrl, wasmMemory, maxOpenFiles, poolMaxMb],
         );
 
         return client;

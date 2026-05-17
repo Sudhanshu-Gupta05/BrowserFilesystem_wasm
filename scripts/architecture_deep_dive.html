@@ -1,0 +1,859 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>wasm_filesystem — Architecture Deep Dive</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    background: #0d1117;
+    color: #e6edf3;
+    font-family: 'Segoe UI', -apple-system, BlinkMacSystemFont, sans-serif;
+    font-size: 13px;
+    line-height: 1.65;
+    padding: 48px 56px;
+  }
+
+  /* ── Cover ── */
+  .cover {
+    text-align: center;
+    padding: 60px 0 50px;
+    border-bottom: 2px solid #21262d;
+    margin-bottom: 44px;
+  }
+  .cover h1 {
+    font-size: 32px;
+    font-weight: 700;
+    letter-spacing: -0.5px;
+    color: #58a6ff;
+    margin-bottom: 10px;
+  }
+  .cover .subtitle {
+    font-size: 16px;
+    color: #8b949e;
+    margin-bottom: 6px;
+  }
+  .cover .date {
+    font-size: 12px;
+    color: #484f58;
+  }
+
+  /* ── Sections ── */
+  h2 {
+    font-size: 19px;
+    font-weight: 700;
+    color: #58a6ff;
+    border-bottom: 1px solid #21262d;
+    padding-bottom: 6px;
+    margin: 36px 0 16px;
+  }
+  h3 {
+    font-size: 14px;
+    font-weight: 700;
+    color: #ffa657;
+    margin: 22px 0 8px;
+  }
+  h4 {
+    font-size: 13px;
+    font-weight: 600;
+    color: #a5d6ff;
+    margin: 14px 0 6px;
+  }
+  p { margin-bottom: 10px; color: #c9d1d9; }
+
+  /* ── Code / monospace ── */
+  pre, code {
+    font-family: 'Cascadia Code', 'Fira Code', 'Consolas', monospace;
+    font-size: 11.5px;
+  }
+  code {
+    background: #161b22;
+    color: #a5d6ff;
+    padding: 1px 5px;
+    border-radius: 3px;
+  }
+  pre {
+    background: #161b22;
+    border: 1px solid #21262d;
+    border-radius: 6px;
+    padding: 14px 16px;
+    overflow-x: auto;
+    margin: 10px 0 16px;
+    color: #e6edf3;
+    white-space: pre;
+  }
+  pre .comment  { color: #8b949e; font-style: italic; }
+  pre .kw       { color: #ff7b72; }
+  pre .str      { color: #a5d6ff; }
+  pre .fn       { color: #d2a8ff; }
+  pre .type     { color: #ffa657; }
+  pre .arrow    { color: #58a6ff; }
+  pre .label    { color: #7ee787; }
+  pre .dim      { color: #484f58; }
+
+  /* ── Info / callout boxes ── */
+  .callout {
+    border-left: 3px solid #388bfd;
+    background: #0d1f33;
+    padding: 10px 14px;
+    border-radius: 0 6px 6px 0;
+    margin: 12px 0;
+    color: #c9d1d9;
+  }
+  .callout.warn  { border-color: #d29922; background: #1f1a0d; }
+  .callout.green { border-color: #3fb950; background: #0d1f12; }
+  .callout.red   { border-color: #f85149; background: #1f0d0d; }
+
+  /* ── Tables ── */
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 12px 0 20px;
+    font-size: 12px;
+  }
+  th {
+    background: #161b22;
+    color: #58a6ff;
+    text-align: left;
+    padding: 7px 10px;
+    border: 1px solid #21262d;
+    font-weight: 600;
+  }
+  td {
+    padding: 6px 10px;
+    border: 1px solid #21262d;
+    color: #c9d1d9;
+    vertical-align: top;
+  }
+  tr:nth-child(even) td { background: #0d1117; }
+  tr:nth-child(odd)  td { background: #161b22; }
+
+  /* ── List ── */
+  ul, ol { padding-left: 20px; margin-bottom: 10px; color: #c9d1d9; }
+  li { margin-bottom: 4px; }
+  li code { font-size: 11px; }
+
+  /* ── Diagram boxes ── */
+  .diagram {
+    background: #0a0e14;
+    border: 1px solid #30363d;
+    border-radius: 8px;
+    padding: 18px 20px;
+    margin: 14px 0 20px;
+    font-family: 'Cascadia Code', 'Fira Code', monospace;
+    font-size: 11px;
+    line-height: 1.6;
+    color: #8b949e;
+  }
+  .diagram .box    { color: #e6edf3; }
+  .diagram .arrow  { color: #388bfd; }
+  .diagram .label  { color: #7ee787; }
+  .diagram .note   { color: #d29922; }
+  .diagram .thread { color: #ffa657; }
+
+  /* ── Page break ── */
+  .pb { page-break-before: always; }
+
+  /* ── Tag pills ── */
+  .pill {
+    display: inline-block;
+    padding: 1px 8px;
+    border-radius: 999px;
+    font-size: 11px;
+    font-weight: 600;
+    margin-right: 4px;
+  }
+  .pill-blue  { background: #0d2240; color: #58a6ff; border: 1px solid #388bfd; }
+  .pill-green { background: #0d2211; color: #3fb950; border: 1px solid #3fb950; }
+  .pill-orange{ background: #2a1900; color: #ffa657; border: 1px solid #ffa657; }
+  .pill-red   { background: #2a0000; color: #f85149; border: 1px solid #f85149; }
+
+  /* ── Section header with pill ── */
+  .section-meta { font-size: 11px; color: #484f58; margin-bottom: 10px; }
+
+  /* ── Separator ── */
+  hr { border: none; border-top: 1px solid #21262d; margin: 30px 0; }
+
+  /* ── Flow step list ── */
+  .flow-step {
+    display: flex;
+    gap: 12px;
+    margin-bottom: 10px;
+    align-items: flex-start;
+  }
+  .step-num {
+    min-width: 24px;
+    height: 24px;
+    border-radius: 50%;
+    background: #388bfd;
+    color: #fff;
+    font-size: 11px;
+    font-weight: 700;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    margin-top: 1px;
+    flex-shrink: 0;
+  }
+  .step-body { color: #c9d1d9; }
+  .step-body strong { color: #e6edf3; }
+</style>
+</head>
+<body>
+
+<!-- ═══════════════════════════════════════════════════ COVER ═══ -->
+<div class="cover">
+  <h1>wasm_filesystem</h1>
+  <div class="subtitle">Architecture Deep Dive</div>
+  <div class="subtitle" style="color:#3fb950;font-size:13px;margin-top:8px;">
+    Two-Thread · Two-Queue · C++ WebAssembly In-Browser Filesystem
+  </div>
+  <div class="date">Revision 1.0 &nbsp;·&nbsp; 2026</div>
+</div>
+
+<!-- ═══════════════════════════════════════════════ TABLE OF CONTENTS ═══ -->
+<h2>Table of Contents</h2>
+<table>
+  <tr><th>#</th><th>Section</th><th>Topic</th></tr>
+  <tr><td>1</td><td>High-Level Architecture</td><td>Three lanes, two threads, two queues</td></tr>
+  <tr><td>2</td><td>Core Queue (Worker Thread)</td><td>Task loop, dispatch, lifecycle events</td></tr>
+  <tr><td>3</td><td>C++ WebAssembly Layer</td><td>FileSystem, MemoryPool, BlockBuffer, ProcessTable</td></tr>
+  <tr><td>4</td><td>Mantle Queue (Main Thread)</td><td>submit(), pending Map, watch callbacks, mantleInvoke</td></tr>
+  <tr><td>5</td><td>WasmFilesystem Public API</td><td>Facade methods, OpenFlags, zero-copy write</td></tr>
+  <tr><td>6</td><td>Application Layer</td><td>Shell, ProcessManager, DevServer, PackageManager</td></tr>
+  <tr><td>7</td><td>Single Request Flow</td><td>End-to-end trace for <code>fs.mkdir('/x')</code></td></tr>
+  <tr><td>8</td><td>Key Design Principles</td><td>Five architectural decisions and their rationale</td></tr>
+  <tr><td>9</td><td>Performance Characteristics</td><td>Benchmarks, bottlenecks, optimization paths</td></tr>
+  <tr><td>10</td><td>Deployment &amp; COOP/COEP</td><td>AWS Amplify, SharedArrayBuffer, Vite build</td></tr>
+</table>
+
+<!-- ═══════════════════════════════════════════════════ SECTION 1 ═══ -->
+<div class="pb"></div>
+<h2>1 · High-Level Architecture</h2>
+<p class="section-meta">
+  <span class="pill pill-blue">Two Threads</span>
+  <span class="pill pill-green">Two Queues</span>
+  <span class="pill pill-orange">C++ WASM</span>
+</p>
+<p>
+  <code>wasm_filesystem</code> splits its work across <strong>two OS threads</strong> and routes
+  every operation through <strong>two serialised queues</strong>. The design ensures the browser's
+  main event loop is never blocked by C++ I/O, while giving every in-flight operation a full
+  lifecycle — INSERT → START → FINISH/FAIL — that the application can observe.
+</p>
+
+<div class="diagram">
+<span class="dim">┌─────────────────────────────────────────────────────────────────────────┐</span>
+<span class="dim">│</span>  <span class="thread">LAYER 3 — APPLICATION</span>  (main thread — your code)                      <span class="dim">│</span>
+<span class="dim">│</span>  <span class="box">Shell</span> · <span class="box">ProcessManager</span> · <span class="box">DevServer</span> · <span class="box">PackageManager</span>                  <span class="dim">│</span>
+<span class="dim">└──────────────────────────────┬──────────────────────────────────────────┘</span>
+                               <span class="arrow">│  await fs.mkdir('/x')  (Promise)</span>
+<span class="dim">┌──────────────────────────────▼──────────────────────────────────────────┐</span>
+<span class="dim">│</span>  <span class="thread">LAYER 2 — MANTLE QUEUE</span>  (main thread — wasm-filesystem.ts)             <span class="dim">│</span>
+<span class="dim">│</span>  WasmFilesystem facade  →  MantleQueue  →  <span class="label">pending Map</span>                  <span class="dim">│</span>
+<span class="dim">│</span>  mantleInvoke (queueMicrotask)  ·  WatchCallbacks                        <span class="dim">│</span>
+<span class="dim">└──────────────────────────────┬──────────────────────────────────────────┘</span>
+                               <span class="arrow">│  postMessage({ id, taskId:Mkdir, args:['/x'] })</span>
+                 <span class="dim">── Worker boundary ──────────────────────────────</span>
+                               <span class="arrow">│  onmessage</span>
+<span class="dim">┌──────────────────────────────▼──────────────────────────────────────────┐</span>
+<span class="dim">│</span>  <span class="thread">LAYER 1 — CORE QUEUE</span>  (Worker thread — filesystem.worker.ts)           <span class="dim">│</span>
+<span class="dim">│</span>  CoreQueue FIFO  →  dispatch(Mkdir, ['/x'])  →  notify(lifecycle)        <span class="dim">│</span>
+<span class="dim">└──────────────────────────────┬──────────────────────────────────────────┘</span>
+                               <span class="arrow">│  embind call</span>
+<span class="dim">┌──────────────────────────────▼──────────────────────────────────────────┐</span>
+<span class="dim">│</span>  <span class="thread">LAYER 0 — C++ / WASM</span>  (PROXY_TO_PTHREAD — Emscripten pthread)          <span class="dim">│</span>
+<span class="dim">│</span>  FileSystem::mkdirP  ·  MemoryPool (slab, 4 KB blocks)                  <span class="dim">│</span>
+<span class="dim">│</span>  BlockBuffer (chained)  ·  ProcessTable  ·  mutex-protected              <span class="dim">│</span>
+<span class="dim">└─────────────────────────────────────────────────────────────────────────┘</span>
+</div>
+
+<h3>Thread Ownership</h3>
+<table>
+  <tr><th>Thread</th><th>Owns</th><th>Blocked by</th></tr>
+  <tr><td><strong>Main thread</strong></td><td>MantleQueue, WasmFilesystem facade, Shell, ProcessManager, DOM</td><td>Nothing — all calls are async Promises</td></tr>
+  <tr><td><strong>Worker thread</strong></td><td>CoreQueue, WASM module instance, C++ FileSystem object</td><td>C++ execution (microseconds–milliseconds)</td></tr>
+  <tr><td><strong>WASM pthread</strong></td><td>C++ FileSystem main() via PROXY_TO_PTHREAD</td><td>Mutex, memory allocation</td></tr>
+</table>
+
+<!-- ═══════════════════════════════════════════════════ SECTION 2 ═══ -->
+<div class="pb"></div>
+<h2>2 · Core Queue — Worker Thread</h2>
+<p class="section-meta">File: <code>src/js/worker/filesystem.worker.ts</code> · <code>src/js/queue/CoreQueue.ts</code></p>
+
+<p>
+  The Web Worker is the <em>Core Queue</em>. It owns the single WASM module instance and
+  serialises every C++ call through a FIFO queue. No two C++ operations ever run concurrently —
+  this eliminates data races without requiring JS-side locking.
+</p>
+
+<h3>Worker Initialisation</h3>
+<p>
+  On first message (<code>taskId === Init</code>) the worker calls <code>initModule()</code>:
+</p>
+
+<pre>
+<span class="fn">initModule</span>(jsUrl, wasmUrl, wasmMemory, maxOpenFiles, poolInitialBlocks):
+
+  1. fetch(jsUrl) → jsText          <span class="comment">// Emscripten JS glue (~27 KB)</span>
+  2. <span class="kw">(0, eval)</span>(jsText)               <span class="comment">// indirect eval → sets globalThis.WasmFilesystem</span>
+  3. pthreadBlob = <span class="kw">new</span> Blob([jsText]) <span class="comment">// classic-script blob for pthread workers</span>
+  4. _module = <span class="kw">await</span> factory({      <span class="comment">// Emscripten factory()</span>
+       wasmMemory,
+       locateFile: (p) => wasmUrl,
+       mainScriptUrlOrBlob: pthreadBlobUrl,
+     })
+  5. URL.revokeObjectURL(blobUrl)    <span class="comment">// safe: all pthreads already spawned</span>
+  6. _fs = <span class="kw">new</span> _module.FileSystem(maxOpenFiles, poolInitialBlocks)
+  7. _coreQueue = <span class="kw">new</span> CoreQueue(dispatch, notify)
+</pre>
+
+<div class="callout warn">
+  <strong>Why indirect eval instead of <code>import()</code>?</strong><br/>
+  Vite's dev-mode worker transform makes <code>import()</code> treat blob URLs as classic scripts.
+  Any <code>export</code> keyword in the evaluated text causes a <code>SyntaxError</code>.
+  Indirect eval runs in the global scope, so Emscripten's <code>var WasmFilesystem = (()=&gt;{...})()</code>
+  lands on <code>globalThis.WasmFilesystem</code> without touching the ES module system.
+</div>
+
+<h3>CoreQueue Execute Loop</h3>
+
+<pre>
+<span class="type">CoreQueue</span> {
+  _queue: <span class="type">CoreQueueRequest</span>[]
+  _running: <span class="kw">boolean</span>
+
+  <span class="fn">enqueue</span>(req):
+    notify(INSERT)
+    _queue.push(req)
+    <span class="kw">if</span> (!_running) _execute()
+
+  <span class="kw">async</span> <span class="fn">_execute</span>():
+    _running = <span class="kw">true</span>
+    <span class="kw">while</span> (_queue.length > 0):
+      req = _queue.shift()
+      notify(START)
+      <span class="kw">try</span>:
+        result = <span class="kw">await</span> dispatch(req.taskId, req.args)  <span class="comment">// C++ call</span>
+        notify(FINISH, result)
+      <span class="kw">catch</span> (err):
+        notify(FAIL, translateWasmError(err))
+    _running = <span class="kw">false</span>
+}
+</pre>
+
+<h3>Task Lifecycle</h3>
+<table>
+  <tr><th>Lifecycle</th><th>Emitted by</th><th>Meaning</th></tr>
+  <tr><td><code>inserted</code></td><td>CoreQueue.enqueue()</td><td>Task accepted, queued</td></tr>
+  <tr><td><code>started</code></td><td>CoreQueue._execute()</td><td>C++ call about to begin</td></tr>
+  <tr><td><code>finished</code></td><td>After C++ returns</td><td>Result available, Promise resolves</td></tr>
+  <tr><td><code>failed</code></td><td>After C++ throws</td><td>Error translated, Promise rejects</td></tr>
+</table>
+
+<h3>Dispatch Table</h3>
+<p>
+  <code>dispatch(taskId, args)</code> is a <code>switch</code> statement routing
+  <code>CoreTaskId</code> enums to <code>_fs</code> method calls:
+</p>
+<pre>
+<span class="kw">case</span> CoreTaskId.Mkdir:       <span class="kw">return</span> _fs.<span class="fn">mkdir</span>(args[<span class="str">0</span>])
+<span class="kw">case</span> CoreTaskId.ReadAll:     <span class="kw">return</span> _fs.<span class="fn">readAll</span>(args[<span class="str">0</span>])   <span class="comment">// → Uint8Array (transferred)</span>
+<span class="kw">case</span> CoreTaskId.Write:       <span class="kw">return</span> _fs.<span class="fn">write</span>(args[<span class="str">0</span>], args[<span class="str">1</span>]) <span class="comment">// handle, Uint8Array</span>
+<span class="kw">case</span> CoreTaskId.Watch:       _fs.<span class="fn">watch</span>(path, cb, recursive); <span class="kw">return</span> watchId
+<span class="kw">case</span> CoreTaskId.Diagnostics: <span class="kw">return</span> _fs.<span class="fn">diagnostics</span>()
+</pre>
+
+<h3>Zero-Copy Transfers</h3>
+<p>
+  <code>Read</code> and <code>ReadAll</code> return <code>Uint8Array</code>s whose backing
+  <code>ArrayBuffer</code> is <em>transferred</em> (not copied) from Worker → main thread via
+  <code>postMessage(status, [buffer])</code>. Similarly <code>Write</code> and <code>WriteAll</code>
+  transfer the buffer from main → Worker. Each avoids a full memory copy for large file payloads.
+</p>
+
+<!-- ═══════════════════════════════════════════════════ SECTION 3 ═══ -->
+<div class="pb"></div>
+<h2>3 · C++ WebAssembly Layer</h2>
+<p class="section-meta">Files: <code>src/cpp/FileSystem.cpp</code> · <code>MemoryPool.cpp</code> · <code>BlockBuffer.cpp</code> · <code>ProcessTable.cpp</code></p>
+
+<h3>FileSystem</h3>
+<p>
+  The C++ <code>FileSystem</code> class is the authoritative state machine. It maintains:
+</p>
+<ul>
+  <li><strong>Directory tree</strong> — in-memory inode map, O(log n) path lookup</li>
+  <li><strong>Open file table</strong> — bounded by <code>maxOpenFiles</code> (default 256)</li>
+  <li><strong>Watch registry</strong> — path → callback map, recursive flag</li>
+  <li><strong>Mutex</strong> — all public methods are thread-safe</li>
+</ul>
+
+<h3>MemoryPool (Slab Allocator)</h3>
+<div class="diagram">
+<span class="box">MemoryPool</span>  (initial: 512 blocks = 2 MB)
+<span class="dim">┌──────────────────────────────────────────────────────┐</span>
+<span class="dim">│</span>  Block[0]    <span class="label">4 096 bytes</span>  (header 8 B + data 4 088 B) <span class="dim">│</span>
+<span class="dim">│</span>  Block[1]    <span class="label">4 096 bytes</span>                               <span class="dim">│</span>
+<span class="dim">│</span>  ...                                                   <span class="dim">│</span>
+<span class="dim">│</span>  Block[N]    <span class="label">4 096 bytes</span>                               <span class="dim">│</span>
+<span class="dim">└──────────────────────────────────────────────────────┘</span>
+  Free list: singly-linked through unused blocks
+  alloc(n): pop free-list head    O(1)
+  free(b):  push to free-list     O(1)
+</div>
+<p>
+  All file content lives in the pool. No GC pressure, deterministic allocation latency.
+  The pool grows by doubling when exhausted (up to WASM memory limit).
+</p>
+
+<h3>BlockBuffer (Chained Blocks)</h3>
+<p>
+  Files larger than 4 KB are stored as a <em>linked chain</em> of pool blocks:
+</p>
+<div class="diagram">
+<span class="box">FileInode</span>
+  └── <span class="box">BlockBuffer</span>
+        ├── head: Block[0] <span class="arrow">→</span> Block[1] <span class="arrow">→</span> Block[2] <span class="arrow">→</span> null
+        └── size: 10 240 bytes  (3 blocks, last partially filled)
+</div>
+<p>
+  Reads walk the chain. Sequential writes append to the tail block.
+  Random writes rebuild from the affected block offset.
+</p>
+
+<h3>ProcessTable</h3>
+<p>
+  A C++ process-table models every spawned process with a POSIX-like state machine:
+</p>
+<div class="diagram">
+<span class="label">created</span> <span class="arrow">──spawn──▶</span> <span class="label">running</span> <span class="arrow">──SIGTERM──▶</span> <span class="label">stopping</span> <span class="arrow">──exit──▶</span> <span class="label">zombie</span> <span class="arrow">──reap()──▶</span> <span class="label">dead</span>
+                              <span class="arrow">▲                                      │</span>
+                              <span class="arrow">└─────────────── SIGCONT ───────────────┘</span>
+                          <span class="label">stopped</span> <span class="dim">(SIGSTOP)</span>
+</div>
+<p>
+  Signals: <code>SIGINT(2)</code> · <code>SIGKILL(9)</code> · <code>SIGTERM(15)</code> ·
+  <code>SIGSTOP(17)</code> · <code>SIGCONT(18)</code>. The JS <code>ProcessManager</code>
+  maps <em>Web Worker terminate()</em> to <code>SIGKILL</code> and <em>MessageChannel close</em>
+  to <code>SIGTERM</code>.
+</p>
+
+<h3>Emscripten Bindings</h3>
+<pre>
+EMSCRIPTEN_BINDINGS(filesystem) {
+  <span class="fn">class_</span>&lt;<span class="type">FileSystem</span>&gt;(<span class="str">"FileSystem"</span>)
+    .<span class="fn">constructor</span>&lt;<span class="kw">int</span>, <span class="kw">int</span>&gt;()
+    .<span class="fn">function</span>(<span class="str">"mkdir"</span>,    &amp;<span class="type">FileSystem</span>::mkdirP)
+    .<span class="fn">function</span>(<span class="str">"readAll"</span>, &amp;<span class="type">FileSystem</span>::readAll)   <span class="comment">// returns val (Uint8Array)</span>
+    .<span class="fn">function</span>(<span class="str">"write"</span>,   &amp;<span class="type">FileSystem</span>::write)
+    .<span class="fn">function</span>(<span class="str">"watch"</span>,   &amp;<span class="type">FileSystem</span>::watch)     <span class="comment">// JS callback registered</span>
+    .<span class="fn">function</span>(<span class="str">"stat"</span>,    &amp;<span class="type">FileSystem</span>::stat)      <span class="comment">// returns StatInfo struct</span>
+    ...
+}
+</pre>
+<p>
+  Emscripten's <code>PROXY_TO_PTHREAD</code> flag moves the C++ <code>main()</code>
+  onto a dedicated pthread, keeping the Worker's JS event loop free to receive
+  <code>postMessage</code> calls while C++ is executing.
+</p>
+
+<!-- ═══════════════════════════════════════════════════ SECTION 4 ═══ -->
+<div class="pb"></div>
+<h2>4 · Mantle Queue — Main Thread</h2>
+<p class="section-meta">File: <code>src/js/queue/MantleQueue.ts</code></p>
+
+<p>
+  The <em>Mantle Queue</em> is the main-thread counterpart. It does <strong>not</strong> queue
+  operations itself — instead it submits each task to the Worker and tracks it in a
+  <code>Map&lt;id, {resolve, reject}&gt;</code>, resolving or rejecting the Promise when the
+  lifecycle event arrives.
+</p>
+
+<div class="diagram">
+<span class="box">MantleQueue</span>
+<span class="dim">├──</span> <span class="label">_worker</span>: Worker                       <span class="comment">← single Web Worker reference</span>
+<span class="dim">├──</span> <span class="label">_pending</span>: Map&lt;id, {resolve,reject}&gt;   <span class="comment">← in-flight Promises</span>
+<span class="dim">├──</span> <span class="label">_watchCallbacks</span>: Map&lt;watchId, fn&gt;    <span class="comment">← active FS watches</span>
+<span class="dim">├──</span> <span class="label">_nextId</span>: number                       <span class="comment">← monotonically increasing</span>
+<span class="dim">└──</span> <span class="label">_onTaskStatus?</span>: (s) =&gt; void           <span class="comment">← optional observer</span>
+</div>
+
+<h3>submit() — How a Promise is Born</h3>
+<pre>
+<span class="fn">submit</span>&lt;T&gt;(taskId, args, transfer?, priority?): <span class="type">Promise</span>&lt;T&gt; {
+  id = _nextId++
+  <span class="kw">return new</span> <span class="type">Promise</span>((resolve, reject) =&gt; {
+    _pending.<span class="fn">set</span>(id, { resolve, reject })
+    msg = { id, taskId, args, priority }
+    <span class="kw">if</span> (transfer) _worker.<span class="fn">postMessage</span>(msg, [transfer])
+    <span class="kw">else</span>          _worker.<span class="fn">postMessage</span>(msg)
+  })
+}
+</pre>
+
+<h3>onmessage — How a Promise is Settled</h3>
+<pre>
+_worker.<span class="fn">onmessage</span> = (ev) =&gt; {
+  msg = ev.data
+  <span class="kw">if</span> (msg.type === <span class="str">'watch_event'</span>) {
+    cb = _watchCallbacks.<span class="fn">get</span>(msg.watchId)
+    cb?.(msg.event, msg.path)             <span class="comment">// fire watcher on main thread</span>
+    <span class="kw">return</span>
+  }
+  <span class="comment">// task_status message</span>
+  entry = _pending.<span class="fn">get</span>(msg.id)
+  _onTaskStatus?.(msg)                    <span class="comment">// notify observer first</span>
+  <span class="kw">if</span> (msg.lifecycle === <span class="str">'finished'</span>) {
+    result = msg.buffer
+      ? <span class="kw">new</span> <span class="type">Uint8Array</span>(msg.buffer)         <span class="comment">// transferred ArrayBuffer</span>
+      : msg.result
+    entry.<span class="fn">resolve</span>(result)
+    _pending.<span class="fn">delete</span>(msg.id)
+  } <span class="kw">else if</span> (msg.lifecycle === <span class="str">'failed'</span>) {
+    entry.<span class="fn">reject</span>(<span class="kw">new</span> <span class="type">FileSystemError</span>(msg.error))
+    _pending.<span class="fn">delete</span>(msg.id)
+  }
+  <span class="comment">// inserted / started: informational only, entry stays in _pending</span>
+}
+</pre>
+
+<h3>mantleInvoke</h3>
+<p>
+  <code>mantleInvoke(fn)</code> schedules work on the main thread via
+  <code>queueMicrotask</code>. This is the JS-side analogue of
+  <code>PROXY_TO_PTHREAD</code> — it ensures that watch callbacks and
+  status observers always fire on the main thread in microtask order,
+  never inside a Worker <code>onmessage</code> handler.
+</p>
+
+<h3>Watch Event Flow</h3>
+<div class="diagram">
+C++ FileSystem::watch fires → Worker calls postMessage({ type:'watch_event', watchId, event, path })
+                                    <span class="arrow">↓</span>
+MantleQueue.onmessage detects 'watch_event'
+                                    <span class="arrow">↓</span>
+_watchCallbacks.get(watchId)(event, path)   <span class="comment">← user callback, main thread</span>
+</div>
+
+<!-- ═══════════════════════════════════════════════════ SECTION 5 ═══ -->
+<div class="pb"></div>
+<h2>5 · WasmFilesystem Public API</h2>
+<p class="section-meta">File: <code>src/js/wasm-filesystem.ts</code></p>
+
+<p>
+  <code>WasmFilesystem</code> is a thin facade over <code>MantleQueue</code>. Every method
+  calls <code>this._core(CoreTaskId.X, [args])</code> which calls
+  <code>MantleQueue.submit()</code> and returns a Promise.
+</p>
+
+<h3>API Surface</h3>
+<table>
+  <tr><th>Category</th><th>Methods</th></tr>
+  <tr><td>Directory</td><td><code>mkdir · mkdirP · rmdir · unlink · rename · exists · stat · readdir</code></td></tr>
+  <tr><td>Handle I/O</td><td><code>open · close · read · write · writeString · seek · tell · truncate · flush</code></td></tr>
+  <tr><td>Convenience</td><td><code>readAll · writeAll · writeAllString</code></td></tr>
+  <tr><td>Watch API</td><td><code>watchAsync · unwatch</code></td></tr>
+  <tr><td>Diagnostics</td><td><code>diagnostics() → { openHandles, watchCount }</code></td></tr>
+  <tr><td>Lifecycle</td><td><code>dispose() · pendingCount</code></td></tr>
+</table>
+
+<h3>OpenFlags Bitfield Helper</h3>
+<pre>
+<span class="kw">const</span> <span class="type">Flags</span> = {
+  ReadOnly:            <span class="str">0</span>,
+  WriteOnly:           <span class="str">1</span>,
+  ReadWrite:           <span class="str">2</span>,
+  Create:              <span class="str">4</span>,
+  Truncate:            <span class="str">8</span>,
+  Append:              <span class="str">16</span>,
+  WriteCreate:         <span class="str">1 | 4</span>,    <span class="comment">// = 5</span>
+  WriteCreateTruncate: <span class="str">1 | 4 | 8</span>, <span class="comment">// = 13</span>
+  ReadWriteCreate:     <span class="str">2 | 4</span>,    <span class="comment">// = 6</span>
+}
+<span class="comment">// Example:</span>
+<span class="kw">const</span> handle = <span class="kw">await</span> fs.<span class="fn">open</span>(<span class="str">'/tmp/out.txt'</span>, Flags.WriteCreateTruncate)
+<span class="kw">await</span> fs.<span class="fn">writeString</span>(handle, <span class="str">'hello'</span>)
+<span class="kw">await</span> fs.<span class="fn">close</span>(handle)
+</pre>
+
+<h3>Zero-Copy Write Path</h3>
+<pre>
+<span class="fn">write</span>(handle: <span class="kw">number</span>, data: <span class="type">Uint8Array</span>): <span class="type">Promise</span>&lt;<span class="kw">number</span>&gt; {
+  buf = data.buffer.<span class="fn">slice</span>(<span class="str">0</span>)        <span class="comment">// detach — caller loses ownership</span>
+  <span class="kw">return</span> _coreTransfer(Write, [handle, data.length], buf)
+  <span class="comment">// postMessage(msg, [buf]) → zero memcpy across thread boundary</span>
+}
+</pre>
+
+<h3>Factory — WasmFilesystem.create()</h3>
+<pre>
+<span class="kw">static async</span> <span class="fn">create</span>(opts): <span class="type">Promise</span>&lt;<span class="type">WasmFilesystem</span>&gt; {
+  wasmMemory = <span class="kw">new</span> WebAssembly.<span class="type">Memory</span>({ initial, maximum, shared: <span class="kw">true</span> })
+  worker = opts.worker ?? <span class="kw">new</span> <span class="type">Worker</span>(workerUrl)
+  mantle = <span class="kw">new</span> <span class="type">MantleQueue</span>({ worker, onTaskStatus })
+  <span class="kw">await</span> mantle.<span class="fn">submit</span>(CoreTaskId.Init, [jsUrl, wasmUrl, wasmMemory, ...])
+  <span class="kw">return new</span> <span class="type">WasmFilesystem</span>(mantle)
+}
+</pre>
+<div class="callout">
+  <strong>SharedArrayBuffer requirement:</strong> <code>new WebAssembly.Memory({ shared: true })</code>
+  requires <code>Cross-Origin-Opener-Policy: same-origin</code> and
+  <code>Cross-Origin-Embedder-Policy: require-corp</code> headers. Without these, the constructor
+  throws and the system falls back to JS mock mode.
+</div>
+
+<!-- ═══════════════════════════════════════════════════ SECTION 6 ═══ -->
+<div class="pb"></div>
+<h2>6 · Application Layer</h2>
+<p class="section-meta">Files: <code>src/js/shell/Shell.ts</code> · <code>src/js/process/ProcessManager.ts</code></p>
+
+<h3>Shell</h3>
+<p>
+  A POSIX-compatible shell interpreter running entirely on the main thread.
+  It parses command lines, implements built-in commands, and handles:
+</p>
+<ul>
+  <li><strong>Pipes</strong> — <code>cmd1 | cmd2</code> — stdout of cmd1 wired to stdin of cmd2 via <code>MessageChannel</code></li>
+  <li><strong>Redirects</strong> — <code>&gt;</code>, <code>&gt;&gt;</code> — stdout written to filesystem file handle</li>
+  <li><strong>Sequencing</strong> — <code>;</code> (always), <code>&amp;&amp;</code> (on success)</li>
+  <li><strong>Variable expansion</strong> — <code>$HOME</code>, <code>$PATH</code>, <code>$USER</code></li>
+  <li><strong>Ctrl+C</strong> — calls <code>shell.interrupt()</code> → <code>ProcessManager.signal(pid, SIGINT)</code></li>
+  <li><strong>Tab completion</strong> — reads <code>fs.readdir()</code> to complete paths</li>
+</ul>
+
+<h3>Built-in Commands</h3>
+<table>
+  <tr><th>Command</th><th>Implementation</th></tr>
+  <tr><td><code>ls [-la] [path]</code></td><td><code>fs.readdir()</code> + <code>fs.stat()</code> per entry</td></tr>
+  <tr><td><code>cat [file...]</code></td><td><code>fs.readAll()</code> → TextDecoder → stdout</td></tr>
+  <tr><td><code>mkdir [-p]</code></td><td><code>fs.mkdir()</code> or <code>fs.mkdirP()</code></td></tr>
+  <tr><td><code>rm [-r]</code></td><td><code>fs.unlink()</code> or recursive <code>fs.rmdir()</code></td></tr>
+  <tr><td><code>cp src dst</code></td><td><code>fs.readAll(src)</code> + <code>fs.writeAll(dst, data)</code></td></tr>
+  <tr><td><code>mv src dst</code></td><td><code>fs.rename(src, dst)</code></td></tr>
+  <tr><td><code>echo [-n]</code></td><td>String expansion + optional newline suppression</td></tr>
+  <tr><td><code>cd [dir]</code></td><td>Updates <code>shell.cwd</code>, <code>$PWD</code></td></tr>
+  <tr><td><code>pwd</code></td><td>Prints <code>shell.cwd</code></td></tr>
+  <tr><td><code>touch [file...]</code></td><td><code>fs.open(Flags.WriteCreate)</code> + <code>fs.close()</code></td></tr>
+</table>
+
+<h3>ProcessManager</h3>
+<p>
+  Models browser processes as Web Workers with POSIX-like signals:
+</p>
+<div class="diagram">
+<span class="fn">spawn</span>(command) → {
+  pid = processTable.<span class="fn">allocate</span>()
+  worker = <span class="kw">new</span> Worker(command)
+  { port1, port2 } = <span class="kw">new</span> MessageChannel()   <span class="comment">← stdin/stdout isolation</span>
+  worker.<span class="fn">postMessage</span>({ pid, stdin: port1, stdout: port2 }, [port1, port2])
+  <span class="kw">return</span> pid
+}
+
+<span class="fn">signal</span>(pid, SIGINT) → worker.<span class="fn">postMessage</span>({ signal: <span class="str">2</span> })   <span class="comment">← Ctrl+C</span>
+<span class="fn">signal</span>(pid, SIGKILL) → worker.<span class="fn">terminate</span>()                 <span class="comment">← force-kill</span>
+<span class="fn">wait</span>(pid) → Promise resolve on worker message { type:<span class="str">'exit'</span>, code }
+<span class="fn">reap</span>(pid) → remove from processTable
+</div>
+
+<h3>DevServer (In-Browser)</h3>
+<p>
+  A Service Worker intercepts all <code>fetch()</code> requests for paths inside
+  <code>/project/</code> and reads them from the in-memory filesystem via
+  <code>BroadcastChannel("wfs-hmr")</code>. Hot Module Replacement sends an HMR
+  message on the same channel, triggering the browser to re-fetch changed modules.
+</p>
+
+<h3>PackageManager</h3>
+<p>
+  Fetches ESM bundles from the <code>esm.sh</code> CDN and writes them to
+  <code>/node_modules/&lt;pkg&gt;/index.js</code> in the filesystem. Subsequent
+  <code>import()</code> calls from user code resolve through the Service Worker
+  which serves from the filesystem.
+</p>
+
+<!-- ═══════════════════════════════════════════════════ SECTION 7 ═══ -->
+<div class="pb"></div>
+<h2>7 · Single Request Flow — <code>fs.mkdir('/x')</code></h2>
+
+<p>End-to-end trace showing all layers, thread boundaries, and message types:</p>
+
+<div class="flow-step"><div class="step-num">1</div><div class="step-body"><strong>Application</strong> calls <code>await fs.mkdir('/x')</code> on the main thread.</div></div>
+<div class="flow-step"><div class="step-num">2</div><div class="step-body"><strong>WasmFilesystem.mkdir()</strong> calls <code>this._core(CoreTaskId.Mkdir, ['/x'])</code> which calls <code>MantleQueue.submit()</code>.</div></div>
+<div class="flow-step"><div class="step-num">3</div><div class="step-body"><strong>MantleQueue.submit()</strong> allocates request id=42, stores <code>{resolve, reject}</code> in <code>_pending.set(42, …)</code>, calls <code>worker.postMessage({ id:42, taskId:Mkdir, args:['/x'] })</code>, returns the Promise.</div></div>
+<div class="flow-step"><div class="step-num">4</div><div class="step-body"><strong>Worker receives</strong> the message in <code>onmessage</code>. Calls <code>_coreQueue.enqueue(req)</code>.</div></div>
+<div class="flow-step"><div class="step-num">5</div><div class="step-body"><strong>CoreQueue.enqueue()</strong> posts <code>notify({ lifecycle:'inserted', id:42 })</code> → MantleQueue receives it, calls <code>_onTaskStatus?.()</code>.</div></div>
+<div class="flow-step"><div class="step-num">6</div><div class="step-body"><strong>CoreQueue._execute()</strong> dequeues req. Posts <code>notify({ lifecycle:'started', id:42 })</code>. Calls <code>dispatch(Mkdir, ['/x'])</code>.</div></div>
+<div class="flow-step"><div class="step-num">7</div><div class="step-body"><strong>dispatch()</strong> calls <code>_fs.mkdir('/x')</code> via Emscripten embind. C++ acquires mutex, creates directory inode, returns <code>void</code>.</div></div>
+<div class="flow-step"><div class="step-num">8</div><div class="step-body"><strong>CoreQueue</strong> posts <code>notify({ type:'task_status', lifecycle:'finished', id:42, result:undefined })</code> back to main thread.</div></div>
+<div class="flow-step"><div class="step-num">9</div><div class="step-body"><strong>MantleQueue.onmessage</strong> finds <code>_pending.get(42)</code>, calls <code>resolve(undefined)</code>, deletes entry from map.</div></div>
+<div class="flow-step"><div class="step-num">10</div><div class="step-body"><strong>Application's <code>await</code></strong> resumes. Total round-trip: ~0.1 ms for a no-op directory creation.</div></div>
+
+<pre>
+Main thread:  mkdir('/x') → submit(42) → postMessage ─────────────────────────────► onmessage(42) → resolve()
+                                                                                                     └─ await resumes
+Worker:                                            onmessage → enqueue(42) → execute → dispatch → notify(finished,42)
+C++ WASM:                                                                                  └─ FileSystem::mkdir('/x')
+</pre>
+
+<!-- ═══════════════════════════════════════════════════ SECTION 8 ═══ -->
+<div class="pb"></div>
+<h2>8 · Key Design Principles</h2>
+
+<h3>Principle 1 — Never Block the Main Thread</h3>
+<p>
+  Every C++ operation is asynchronous from the main thread's perspective. The Worker
+  may block on C++ execution, but the main thread remains free to handle user input,
+  render frames, and process other events. This is the primary motivation for the
+  two-thread split.
+</p>
+<div class="callout green">
+  If <code>fs.readAll('/large_file')</code> takes 50 ms in C++, the browser still
+  renders at 60 fps and handles Ctrl+C during that window.
+</div>
+
+<h3>Principle 2 — Single WASM Owner</h3>
+<p>
+  The WASM module instance is created <em>once</em>, in the Worker thread, and never
+  shared. All C++ state (directory tree, open file table, memory pool) is owned by
+  a single JS object (<code>_fs</code>) on a single thread. No JS-side locking needed.
+</p>
+
+<h3>Principle 3 — Full Lifecycle Visibility</h3>
+<p>
+  INSERT → START → FINISH/FAIL events let the application build progress UIs,
+  observe queue depth, profile individual operations, and implement priority
+  scheduling without any instrumentation inside the C++ code.
+</p>
+
+<h3>Principle 4 — Zero-Copy Hot Path</h3>
+<p>
+  <code>Transferable ArrayBuffer</code> avoids O(n) memory copies for bulk data.
+  The buffer is logically moved — not cloned — across the thread boundary.
+  A 10 MB <code>readAll()</code> costs one allocation + one transfer, not two allocations
+  + one copy.
+</p>
+
+<h3>Principle 5 — Graceful Degradation</h3>
+<p>
+  If <code>SharedArrayBuffer</code> is unavailable (missing COOP/COEP headers) or the WASM
+  binary is absent, the system falls back to <code>MockWasmFilesystem</code> — a pure-JS
+  in-memory implementation that exposes the same API. The application layer is completely
+  unaware of which backend is active.
+</p>
+
+<!-- ═══════════════════════════════════════════════════ SECTION 9 ═══ -->
+<div class="pb"></div>
+<h2>9 · Performance Characteristics</h2>
+
+<h3>Current Bottlenecks</h3>
+<table>
+  <tr><th>Operation</th><th>Cost</th><th>Bottleneck</th></tr>
+  <tr><td>mkdir / stat / exists</td><td>~0.1 ms</td><td>postMessage round-trip (no C++ work)</td></tr>
+  <tr><td>Small write (&lt;4 KB)</td><td>~0.2 ms</td><td>postMessage + embind marshal</td></tr>
+  <tr><td>Large write (1 MB)</td><td>~2–5 ms</td><td>C++ memcpy into BlockBuffer chain</td></tr>
+  <tr><td>readAll (1 MB)</td><td>~1–3 ms</td><td>C++ copy + Transferable transfer</td></tr>
+  <tr><td>readdir (100 entries)</td><td>~0.5 ms</td><td>embind array marshal (JS string alloc)</td></tr>
+</table>
+
+<h3>Optimization Paths</h3>
+<ul>
+  <li><strong>Concurrent reads</strong> — reader-writer lock instead of full mutex; multiple <code>readAll</code> calls run in parallel</li>
+  <li><strong>Batch postMessage</strong> — coalesce N small writes into a single message with a command array</li>
+  <li><strong>SharedArrayBuffer hot path</strong> — for sub-kilobyte reads, write directly into a shared SAB instead of transfer</li>
+  <tr><td></td></tr>
+  <li><strong>Priority scheduling</strong> — CoreQueue priority field promotes interactive operations above background writes</li>
+  <li><strong>Write coalescing</strong> — buffer sequential writes on the main thread and flush as a single large transfer</li>
+  <li><strong>WASM memory tuning</strong> — increase <code>poolInitialBlocks</code> to reduce reallocation during large workloads</li>
+</ul>
+
+<h3>Memory Budget</h3>
+<table>
+  <tr><th>Component</th><th>Default</th><th>Configurable?</th></tr>
+  <tr><td>WASM linear memory (initial)</td><td>32 MB</td><td>Yes — <code>initialMemoryBytes</code></td></tr>
+  <tr><td>WASM linear memory (max)</td><td>256 MB</td><td>Yes — <code>maximumMemoryBytes</code></td></tr>
+  <tr><td>MemoryPool (initial)</td><td>2 MB (512 × 4 KB)</td><td>Yes — <code>poolInitialBlocks</code></td></tr>
+  <tr><td>Open file table</td><td>256 handles</td><td>Yes — <code>maxOpenFiles</code></td></tr>
+</table>
+
+<!-- ═══════════════════════════════════════════════════ SECTION 10 ═══ -->
+<div class="pb"></div>
+<h2>10 · Deployment &amp; COOP/COEP</h2>
+<p class="section-meta">Files: <code>amplify.yml</code> · <code>customHttp.yml</code> · <code>wasm-prebuilt/</code></p>
+
+<h3>Required HTTP Headers</h3>
+<div class="callout red">
+  <code>SharedArrayBuffer</code> and WASM threads require these headers on <strong>every response</strong>:
+</div>
+<pre>
+Cross-Origin-Opener-Policy:   same-origin
+Cross-Origin-Embedder-Policy: require-corp
+Cross-Origin-Resource-Policy: cross-origin
+</pre>
+<p>
+  Without these, <code>new WebAssembly.Memory({ shared: true })</code> throws
+  <code>TypeError</code> and the app silently falls back to JS mock mode.
+</p>
+
+<h3>Vite Build Configuration</h3>
+<p>
+  The critical Vite constraint: the <code>?worker</code> transform only fires
+  for files imported <strong>inside Vite's configured root</strong> (<code>demo/</code>).
+</p>
+<pre>
+<span class="comment">// demo/main.ts — CORRECT: inside root, gets ?worker transform</span>
+<span class="kw">import</span> FsWorker <span class="kw">from</span> <span class="str">'../src/js/worker/filesystem.worker.ts?worker'</span>
+
+<span class="comment">// src/js/wasm-filesystem.ts — WRONG: outside root</span>
+<span class="comment">// new URL('./worker/filesystem.worker.ts', import.meta.url)</span>
+<span class="comment">// → Vite emits raw .ts source as an asset, not compiled JS!</span>
+</pre>
+<p>
+  The <code>worker?: Worker</code> option on <code>WasmFilesystemOptions</code> allows
+  the caller (inside Vite's root) to pass a pre-built Worker instance, avoiding this issue.
+</p>
+
+<h3>AWS Amplify Pipeline</h3>
+<pre>
+<span class="comment"># amplify.yml</span>
+preBuild:
+  - npm install
+  - mkdir -p demo/public/wasm
+  - cp wasm-prebuilt/wasm_filesystem.{js,wasm} demo/public/wasm/
+
+build:
+  - npm run build:demo   <span class="comment"># vite build</span>
+
+artifacts:
+  baseDirectory: demo/dist
+</pre>
+<p>
+  Pre-built WASM binaries live in <code>wasm-prebuilt/</code> (committed to git).
+  Amplify copies them into <code>demo/public/wasm/</code> before Vite runs, so
+  they are included in the static bundle. The Emscripten build step is skipped
+  entirely on Amplify — no C++ toolchain needed.
+</p>
+
+<h3>Fallback Chain</h3>
+<div class="diagram">
+boot() starts
+  <span class="arrow">↓</span>
+typeof SharedArrayBuffer === 'undefined'?   <span class="arrow">→ YES →</span> <span class="label">Mock mode</span>
+  <span class="arrow">↓ NO</span>
+fetch('/wasm/wasm_filesystem.wasm', HEAD) fails?  <span class="arrow">→ YES →</span> <span class="label">Mock mode</span>
+  <span class="arrow">↓ NO</span>
+WasmFilesystem.create() throws?   <span class="arrow">→ YES →</span> <span class="label">Mock mode</span>
+  <span class="arrow">↓ NO</span>
+<span class="label">Real C++ WASM mode</span>
+</div>
+
+<hr/>
+
+<div style="text-align:center; color:#484f58; font-size:11px; margin-top:20px;">
+  wasm_filesystem — Architecture Deep Dive &nbsp;·&nbsp; Two-Thread · Two-Queue · C++ WebAssembly
+  <br/>Generated 2026 &nbsp;·&nbsp; Revision 1.0
+</div>
+
+</body>
+</html>

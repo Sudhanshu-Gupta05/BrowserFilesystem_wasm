@@ -1,10 +1,11 @@
 #include <gtest/gtest.h>
 #include "../src/cpp/filesystem/MemoryPool.hpp"
+#include <memguard/MemGuard.hpp>
 
 using namespace wfs;
 
 // ----------------------------------------------------------------
-// MemoryPool
+// MemoryPool (slab allocator — unchanged, still used by tests directly)
 // ----------------------------------------------------------------
 
 TEST(MemoryPool, AllocFree) {
@@ -17,7 +18,7 @@ TEST(MemoryPool, AllocFree) {
 }
 
 TEST(MemoryPool, ExceedsInitialExpands) {
-    MemoryPool pool(2);   // only 2 initial blocks
+    MemoryPool pool(2);
     std::vector<std::uint8_t*> ptrs;
     for (int i = 0; i < 10; ++i) {
         auto* b = pool.alloc();
@@ -35,12 +36,26 @@ TEST(MemoryPool, BlockSize) {
 }
 
 // ----------------------------------------------------------------
-// BlockBuffer
+// BlockBuffer — backed by MemGuard; initialise the singleton once
+// per suite via SetUpTestSuite.
 // ----------------------------------------------------------------
 
-TEST(BlockBuffer, ResizeAndReadWrite) {
-    MemoryPool pool;
-    BlockBuffer buf(pool);
+class BlockBufferTest : public ::testing::Test {
+protected:
+    static void SetUpTestSuite() {
+        auto& mg = memguard::MemGuard::instance();
+        if (!mg.isInitialized()) {
+            memguard::MemGuardConfig cfg;
+            cfg.poolMaxBytes  = 16ULL * 1024 * 1024;  // 16 MB — plenty for tests
+            cfg.poolMinBytes  = 2ULL  * 1024 * 1024;
+            cfg.pageSize      = BlockBuffer::kBlockSize;
+            mg.init(cfg);
+        }
+    }
+};
+
+TEST_F(BlockBufferTest, ResizeAndReadWrite) {
+    BlockBuffer buf;
 
     EXPECT_TRUE(buf.resize(100));
     EXPECT_EQ(buf.size(), 100u);
@@ -54,12 +69,10 @@ TEST(BlockBuffer, ResizeAndReadWrite) {
     EXPECT_EQ(src, dst);
 }
 
-TEST(BlockBuffer, MultiBlockReadWrite) {
-    MemoryPool pool;
-    BlockBuffer buf(pool);
+TEST_F(BlockBufferTest, MultiBlockReadWrite) {
+    BlockBuffer buf;
 
-    // Write more than one 4KB block
-    const std::size_t sz = MemoryPool::kBlockSize * 3 + 100;
+    const std::size_t sz = BlockBuffer::kBlockSize * 3 + 100;
     ASSERT_TRUE(buf.resize(sz));
 
     std::vector<std::uint8_t> src(sz);
@@ -71,9 +84,8 @@ TEST(BlockBuffer, MultiBlockReadWrite) {
     EXPECT_EQ(src, dst);
 }
 
-TEST(BlockBuffer, PartialRead) {
-    MemoryPool pool;
-    BlockBuffer buf(pool);
+TEST_F(BlockBufferTest, PartialRead) {
+    BlockBuffer buf;
     ASSERT_TRUE(buf.resize(10));
 
     std::uint8_t in[10] = {0,1,2,3,4,5,6,7,8,9};
@@ -84,30 +96,32 @@ TEST(BlockBuffer, PartialRead) {
     EXPECT_EQ(out[0], 3); EXPECT_EQ(out[3], 6);
 }
 
-TEST(BlockBuffer, ReadBeyondEnd) {
-    MemoryPool pool;
-    BlockBuffer buf(pool);
+TEST_F(BlockBufferTest, ReadBeyondEnd) {
+    BlockBuffer buf;
     ASSERT_TRUE(buf.resize(5));
 
     std::uint8_t out[10] = {};
     std::size_t n = buf.read(3, out, 10);
-    EXPECT_EQ(n, 2u);  // only 2 bytes remain from offset 3
+    EXPECT_EQ(n, 2u);
 }
 
-TEST(BlockBuffer, ShrinkReleasesBlocks) {
-    MemoryPool pool(16);
-    BlockBuffer buf(pool);
-    ASSERT_TRUE(buf.resize(MemoryPool::kBlockSize * 4));
-    EXPECT_EQ(pool.allocated(), 4u);
-    ASSERT_TRUE(buf.resize(MemoryPool::kBlockSize));
-    EXPECT_EQ(pool.allocated(), 1u);
+TEST_F(BlockBufferTest, ShrinkReleasesBlocks) {
+    auto& mg = memguard::MemGuard::instance();
+    BlockBuffer buf;
+
+    ASSERT_TRUE(buf.resize(BlockBuffer::kBlockSize * 4));
+    EXPECT_EQ(mg.poolAllocatedBytes(), 4u * BlockBuffer::kBlockSize);
+
+    ASSERT_TRUE(buf.resize(BlockBuffer::kBlockSize));
+    EXPECT_EQ(mg.poolAllocatedBytes(), 1u * BlockBuffer::kBlockSize);
 }
 
-TEST(BlockBuffer, ClearReleasesAll) {
-    MemoryPool pool;
-    BlockBuffer buf(pool);
-    ASSERT_TRUE(buf.resize(MemoryPool::kBlockSize * 3));
+TEST_F(BlockBufferTest, ClearReleasesAll) {
+    auto& mg = memguard::MemGuard::instance();
+    BlockBuffer buf;
+
+    ASSERT_TRUE(buf.resize(BlockBuffer::kBlockSize * 3));
     buf.clear();
     EXPECT_EQ(buf.size(), 0u);
-    EXPECT_EQ(pool.allocated(), 0u);
+    EXPECT_EQ(mg.poolAllocatedBytes(), 0u);
 }

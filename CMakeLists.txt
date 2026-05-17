@@ -37,6 +37,12 @@ else()
 endif()
 
 # ----------------------------------------------------------------
+# memguard — memory-pressure manager (vendored)
+# ----------------------------------------------------------------
+set(MEMGUARD_BUILD_TESTS OFF CACHE BOOL "" FORCE)
+add_subdirectory(memguard)
+
+# ----------------------------------------------------------------
 # Shared compiler options
 # ----------------------------------------------------------------
 add_library(wfs_options INTERFACE)
@@ -67,7 +73,7 @@ endif()
 # Core static library (no Emscripten dependency — testable natively)
 # ----------------------------------------------------------------
 add_library(wfs_core STATIC ${WFS_CPP_SOURCES} ${WFS_HEADERS})
-target_link_libraries(wfs_core PUBLIC wfs_options)
+target_link_libraries(wfs_core PUBLIC wfs_options memguard)
 
 # ----------------------------------------------------------------
 # WASM target (only built with Emscripten)

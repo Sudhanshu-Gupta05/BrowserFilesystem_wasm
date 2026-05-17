@@ -5,16 +5,25 @@
 #include <sstream>
 #include <stdexcept>
 
+#include <memguard/MemGuard.hpp>
+
 namespace wfs {
 
 // ============================================================
 // Constructor / Destructor
 // ============================================================
 
-FileSystem::FileSystem(std::size_t max_open_files, std::size_t pool_initial_blocks)
-    : _pool(pool_initial_blocks)
-    , _max_open_files(max_open_files)
+FileSystem::FileSystem(std::size_t max_open_files, uint64_t pool_max_mb)
+    : _max_open_files(max_open_files)
 {
+    auto& mg = memguard::MemGuard::instance();
+    if (!mg.isInitialized()) {
+        memguard::MemGuardConfig cfg;
+        cfg.poolMaxBytes  = pool_max_mb * 1024ULL * 1024ULL;
+        cfg.poolMinBytes  = cfg.poolMaxBytes / 8;
+        cfg.pageSize      = 4096;
+        mg.init(cfg);
+    }
     _root = FileEntry::make_dir("/");
 }
 
@@ -311,7 +320,7 @@ HandleId FileSystem::open(const std::string& path, OpenFlags flags) {
         std::string name;
         auto parent = _resolve_parent(parts, name);
         if (!_is_valid_name(name)) throw FileSystemError(ErrorCode::invalid_path, name);
-        entry = FileEntry::make_file(name, _pool, parent);
+        entry = FileEntry::make_file(name, parent);
         parent->dir->children[name] = entry;
         parent->touch();
         _notify(WatchEvent::created, _normalize(path));
@@ -439,7 +448,7 @@ void FileSystem::write_all(const std::string& path,
         std::string name;
         auto parent = _resolve_parent(parts, name);
         if (!_is_valid_name(name)) throw FileSystemError(ErrorCode::invalid_path, name);
-        entry = FileEntry::make_file(name, _pool, parent);
+        entry = FileEntry::make_file(name, parent);
         parent->dir->children[name] = entry;
         parent->touch();
         created = true;
@@ -476,9 +485,10 @@ void FileSystem::unwatch(WatchId id) {
 
 FileSystem::Stats FileSystem::diagnostics() const noexcept {
     std::lock_guard<std::mutex> lk(_mutex);
+    auto& mg = memguard::MemGuard::instance();
     return {
-        _pool.pool_blocks(),
-        _pool.allocated(),
+        static_cast<std::size_t>(mg.totalPages()),
+        static_cast<std::size_t>(mg.poolAllocatedBytes() / BlockBuffer::kBlockSize),
         _open_files.size(),
         _watchers.size(),
     };

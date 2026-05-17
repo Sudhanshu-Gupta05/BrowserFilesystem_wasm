@@ -66,8 +66,10 @@ using WatchId       = std::uint32_t;
 class FileSystem {
 public:
     // max_open_files: upper bound on simultaneously open handles
+    // pool_max_mb: MemGuard pool ceiling in megabytes (ignored if MemGuard is
+    //              already initialised — e.g. when a second FileSystem is created)
     explicit FileSystem(std::size_t max_open_files = 256,
-                        std::size_t pool_initial_blocks = 512);
+                        uint64_t    pool_max_mb    = 128);
 
     ~FileSystem();
 
@@ -178,13 +180,6 @@ private:
     void _notify(WatchEvent event, const std::string& path);
 
     // ---- State ----
-    // IMPORTANT: _pool MUST be declared first so it is constructed first and
-    // destroyed LAST.  All FileEntry::BlockBuffer objects hold a reference to
-    // _pool and call _pool.free() in their destructors.  If _pool were destroyed
-    // before _root (and its tree of FileEntry objects), those free() calls would
-    // be use-after-destroy undefined behaviour.
-    MemoryPool                                      _pool;
-
     mutable std::mutex                              _mutex;
     EntryPtr                                        _root;
     std::unordered_map<HandleId, OpenFile>          _open_files;
